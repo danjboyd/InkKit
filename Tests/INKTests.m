@@ -441,9 +441,15 @@ static NSBitmapImageRep *Render(NSView *view) {
     // GNUstep's cairo backend copies a bitmap context back into its rep only on a flush, and that
     // flush crashes without a display; an image's focus reads back directly.
     NSImage *image = [[NSImage alloc] initWithSize:bounds.size];
-    [image lockFocusFlipped:view.isFlipped];
+    [image lockFocus];
     [[NSColor clearColor] set];
     NSRectFillUsingOperation(bounds, NSCompositeCopy);
+    if (view.isFlipped) {
+        NSAffineTransform *flipImage = [NSAffineTransform transform];
+        [flipImage translateXBy:0.0 yBy:NSHeight(bounds)];
+        [flipImage scaleXBy:1.0 yBy:-1.0];
+        [flipImage concat];
+    }
     [view drawRect:bounds];
     NSBitmapImageRep *focused = [[NSBitmapImageRep alloc] initWithFocusedViewRect:bounds];
     [image unlockFocus];

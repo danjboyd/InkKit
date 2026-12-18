@@ -432,30 +432,39 @@ static void TestOverlayText(void) {
     CHECK(overlay.inkLayer.items.count == 0, @"an empty new label adds nothing");
 }
 
+/// The view's own pixels: its -drawRect: into a cleared bitmap, flipped as the view is. No window
+/// and no ancestor background, so it reads the same on GNUstep and macOS. (Strokes only: text would
+/// need a flipped context, not just a flipped transform.)
 static NSBitmapImageRep *Render(NSView *view) {
-    // GNUstep can only draw a view that is in a window. A borderless one, far off screen: on
-    // GNUstep it is ordered in (its backend draws nothing for a window that never was), on macOS
-    // it never is.
-    if (!view.window) {
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSOffsetRect(view.frame, -20000.0, -20000.0)
-                                                       styleMask:NSWindowStyleMaskBorderless
-                                                         backing:NSBackingStoreBuffered
-                                                           defer:NO];
-        window.releasedWhenClosed = NO;
-        [window.contentView addSubview:view];
-        [view setFrameOrigin:NSZeroPoint];
-#if defined(GNUSTEP)
-        [window orderBack:nil];
-#endif
-        if (!gKeepAlive) {
-            gKeepAlive = [[NSMutableArray alloc] init];
-        }
-        [gKeepAlive addObject:window];
-    }
-    // Draw straight into the bitmap: no dependence on a cached window backing.
-    NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+    NSRect bounds = view.bounds;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                    pixelsWide:(NSInteger)NSWidth(bounds)
+                                                                    pixelsHigh:(NSInteger)NSHeight(bounds)
+                                                                 bitsPerSample:8
+                                                               samplesPerPixel:4
+                                                                      hasAlpha:YES
+                                                                      isPlanar:NO
+                                                                colorSpaceName:NSDeviceRGBColorSpace
+                                                                   bytesPerRow:0
+                                                                  bitsPerPixel:0];
     NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
-    [view displayRectIgnoringOpacity:view.bounds inContext:context];
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:context];
+    [[NSColor clearColor] set];
+    #if defined(GNUSTEP)
+    NSRectFillUsingOperation(NSMakeRect(0, 0, NSWidth(bounds), NSHeight(bounds)), NSCompositeCopy);
+#else
+    NSRectFillUsingOperation(NSMakeRect(0, 0, NSWidth(bounds), NSHeight(bounds)), NSCompositingOperationCopy);
+#endif
+    if (view.isFlipped) {
+        NSAffineTransform *flip = [NSAffineTransform transform];
+        [flip translateXBy:0.0 yBy:NSHeight(bounds)];
+        [flip scaleXBy:1.0 yBy:-1.0];
+        [flip concat];
+    }
+    [view drawRect:bounds];
+    [context flushGraphics];
+    [NSGraphicsContext restoreGraphicsState];
     return rep;
 }
 

@@ -1,0 +1,25 @@
+# InkKit: build with gnustep-make.
+#   make                 shared library (obj/libInkKit.so) and headers
+#   make shared=no       static library (obj/libInkKit.a)
+#   make check           builds and runs the tests (needs a display: X11 or Xvfb)
+#   make install         installs the library and <InkKit/...> headers
+
+include $(GNUSTEP_MAKEFILES)/common.make
+
+PACKAGE_NAME = InkKit
+VERSION = 0.1.0
+
+LIBRARY_NAME = libInkKit
+libInkKit_OBJC_FILES = $(wildcard Source/*.m)
+libInkKit_HEADER_FILES_DIR = Source
+libInkKit_HEADER_FILES = $(notdir $(wildcard Source/*.h))
+libInkKit_HEADER_FILES_INSTALL_DIR = InkKit
+libInkKit_LIBRARIES_DEPEND_UPON = $(GUI_LIBS) $(FND_LIBS) $(OBJC_LIBS)
+ADDITIONAL_OBJCFLAGS += -fobjc-arc -Wall -Wno-unused-parameter
+
+include $(GNUSTEP_MAKEFILES)/library.make
+
+.PHONY: check
+check: all
+	$(MAKE) -C Tests
+	./Tests/obj/INKTests

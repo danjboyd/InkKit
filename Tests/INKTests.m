@@ -1,0 +1,498 @@
+/*
+ * InkKit - freehand ink and markup for AppKit and GNUstep canvases.
+ * Copyright (C) 2025-2026 Daniel Boyd
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
+ * 02110-1301 USA.
+ *
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ */
+// InkKit's tests: a plain tool, no test framework, so it runs the same on GNUstep and Cocoa.
+// Exit status 0 when every check passes.
+
+#import <AppKit/AppKit.h>
+#import "InkKit.h"
+
+static NSInteger gChecks = 0;
+static NSInteger gFailures = 0;
+
+static void CheckImpl(int line, BOOL ok, NSString *format, ...) NS_FORMAT_FUNCTION(3, 4);
+static void CheckImpl(int line, BOOL ok, NSString *format, ...) {
+    gChecks++;
+    if (!ok) {
+        gFailures++;
+        va_list args;
+        va_start(args, format);
+        NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
+        va_end(args);
+        fprintf(stderr, "FAIL line %d: %s\n", line, message.UTF8String);
+    }
+}
+
+/// CHECK(condition, format, ...): a variadic macro, so literals with commas pass through whole.
+#define CHECK(...) CheckImpl(__LINE__, __VA_ARGS__)
+
+static BOOL Near(CGFloat a, CGFloat b) {
+    return fabs(a - b) < 0.001;
+}
+
+static NSColor *Red(void) {
+    return [NSColor colorWithDeviceRed:1.0 green:0.0 blue:0.0 alpha:1.0];
+}
+
+/// Layers hold their undo manager weakly (the host owns it), so tests keep theirs here.
+static NSMutableArray *gKeepAlive = nil;
+
+static NSUndoManager *ManualUndo(void) {
+    NSUndoManager *undo = [[NSUndoManager alloc] init];
+    undo.groupsByEvent = NO;
+    if (!gKeepAlive) {
+        gKeepAlive = [[NSMutableArray alloc] init];
+    }
+    [gKeepAlive addObject:undo];
+    return undo;
+}
+
+/// Runs block inside one undo group.
+static void Grouped(NSUndoManager *undo, void (^block)(void)) {
+    [undo beginUndoGrouping];
+    block();
+    [undo endUndoGrouping];
+}
+
+#pragma mark Support
+
+static void TestColors(void) {
+    NSColor *color = [NSColor colorWithDeviceRed:0.25 green:0.5 blue:0.75 alpha:0.5];
+    NSString *encoded = INKEncodeColor(color);
+    CHECK([encoded isEqualToString:@"0.250000,0.500000,0.750000,0.500000"], @"encoded %@", encoded);
+    NSColor *decoded = INKDecodeColor(encoded, nil);
+    CHECK(Near(decoded.redComponent, 0.25) && Near(decoded.alphaComponent, 0.5), @"decoded %@", decoded);
+    CHECK(Near(INKDecodeColor(@"nonsense", Red()).redComponent, 1.0), @"fallback for nonsense");
+    CHECK(Near(INKDecodeColor(@42, Red()).redComponent, 1.0), @"fallback for a number");
+    CHECK(Near(INKDecodeColor(@"2,-1,0", nil).redComponent, 1.0), @"clamped");
+    CHECK(INKTextAlignmentFromCode(INKTextAlignmentCode(NSTextAlignmentCenter)) == NSTextAlignmentCenter, @"alignment code");
+}
+
+#pragma mark Strokes
+
+static void TestStrokeRoundTrip(void) {
+    for (NSInteger type = INKStrokeTypePen; type <= INKStrokeTypeRectangle; type++) {
+        INKStroke *stroke = [[INKStroke alloc] initWithType:(INKStrokeType)type color:Red() lineWidth:4.0];
+        if ([stroke isShape]) {
+            [stroke setStartPoint:NSMakePoint(10, 20) endPoint:NSMakePoint(110, 70)];
+            stroke.outlined = YES;
+        } else {
+            [stroke addPoint:NSMakePoint(10, 20)];
+            [stroke addPoint:NSMakePoint(30, 25)];
+            [stroke addPoint:NSMakePoint(60, 40)];
+        }
+        NSDictionary *plist = [stroke plistRepresentation];
+        INKStroke *back = [INKStroke strokeWithPlistRepresentation:plist];
+        CHECK(back != nil, @"type %ld reads back", (long)type);
+        CHECK(back.type == stroke.type && Near(back.lineWidth, 4.0) && back.outlined == stroke.outlined, @"type %ld fields", (long)type);
+        CHECK([[back points] isEqualToArray:[stroke points]], @"type %ld points %@ vs %@", (long)type, [back points], [stroke points]);
+        CHECK([[back plistRepresentation] isEqualToDictionary:plist], @"type %ld plist stable", (long)type);
+    }
+}
+
+static void TestStrokeRejectsBadInput(void) {
+    CHECK([INKStroke strokeWithPlistRepresentation:(NSDictionary *)@"x"] == nil, @"not a dictionary");
+    CHECK([INKStroke strokeWithPlistRepresentation:@{ @"type": @0, @"points": @[] }] == nil, @"no points");
+    CHECK([INKStroke strokeWithPlistRepresentation:@{ @"type": @9, @"points": @[@[@1, @2]] }] == nil, @"unknown type");
+    CHECK([INKStroke strokeWithPlistRepresentation:@{ @"type": @4, @"points": @[@[@1, @2]] }] == nil, @"ScreenshotTool's step is not ink");
+    CHECK([INKStroke strokeWithPlistRepresentation:@{ @"type": @0, @"points": @[@[@"a", @2]] }] == nil, @"non-numeric point");
+    CHECK([INKStroke strokeWithPlistRepresentation:@{ @"kind": @"text", @"type": @0, @"points": @[@[@1, @2]] }] == nil, @"wrong kind");
+    INKStroke *legacy = [INKStroke strokeWithPlistRepresentation:@{ @"type": @0, @"color": @"0,0,1,1", @"lineWidth": @3,
+                                                                    @"points": @[@[@1, @2], @[@5, @6]] }];
+    CHECK(legacy != nil && [legacy points].count == 2, @"ScreenshotTool's stroke form (no kind) reads");
+}
+
+static void TestStrokeHitTesting(void) {
+    INKStroke *pen = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:2.0];
+    [pen addPoint:NSMakePoint(0, 0)];
+    [pen addPoint:NSMakePoint(100, 0)];
+    CHECK([pen containsPoint:NSMakePoint(50, 3) tolerance:4.0], @"near the line");
+    CHECK(![pen containsPoint:NSMakePoint(50, 10) tolerance:4.0], @"away from the line");
+
+    INKStroke *box = [[INKStroke alloc] initWithType:INKStrokeTypeRectangle color:Red() lineWidth:2.0];
+    [box setStartPoint:NSMakePoint(0, 0) endPoint:NSMakePoint(100, 50)];
+    CHECK([box containsPoint:NSMakePoint(100, 25) tolerance:3.0], @"on the rectangle's side");
+    CHECK(![box containsPoint:NSMakePoint(50, 25) tolerance:3.0], @"inside the rectangle is not the rectangle");
+
+    INKStroke *arrow = [[INKStroke alloc] initWithType:INKStrokeTypeArrow color:Red() lineWidth:2.0];
+    [arrow setStartPoint:NSMakePoint(0, 0) endPoint:NSMakePoint(100, 0)];
+    CHECK([arrow containsPoint:NSMakePoint(97, 5) tolerance:1.0], @"the arrow's head is wider than its shaft");
+    CHECK(NSContainsRect([arrow bounds], NSMakeRect(0, -4, 100, 8)), @"bounds cover the head %@", NSStringFromRect([arrow bounds]));
+
+    [pen translateBy:NSMakePoint(10, 5)];
+    CHECK(NSEqualPoints([[pen points][0] pointValue], NSMakePoint(10, 5)), @"translateBy moves the points");
+}
+
+#pragma mark Text
+
+static void TestText(void) {
+    NSFont *font = [NSFont systemFontOfSize:20.0];
+    INKText *text = [[INKText alloc] initWithText:@"Hello" font:font color:Red() origin:NSMakePoint(5, 6)];
+    CGFloat shortWidth = text.boxSize.width;
+    text.text = @"Hello, a rather longer label";
+    CHECK(text.boxSize.width > shortWidth, @"the box grows with the text (%g → %g)", shortWidth, text.boxSize.width);
+    CGFloat oneLine = text.boxSize.height;
+    text.widthIsFixed = YES;
+    text.boxSize = NSMakeSize(60.0, 1.0);
+    [text fitToText];
+    CHECK(Near(text.boxSize.width, 60.0) && text.boxSize.height > oneLine, @"a fixed width wraps (%@)", NSStringFromSize(text.boxSize));
+    CHECK([text containsPoint:NSMakePoint(10, 10) tolerance:0.0], @"hits the text");
+    CHECK(![text containsPoint:NSMakePoint(500, 10) tolerance:0.0], @"misses far away");
+
+    text.style = INKTextStyleBackground;
+    text.alignment = NSTextAlignmentRight;
+    NSDictionary *plist = [text plistRepresentation];
+    INKText *back = [INKText textWithPlistRepresentation:plist];
+    CHECK(back != nil, @"text reads back");
+    CHECK([back.text isEqualToString:text.text] && back.style == INKTextStyleBackground && back.alignment == NSTextAlignmentRight &&
+              back.widthIsFixed && Near(back.boxSize.width, 60.0) && NSEqualPoints(back.origin, text.origin) &&
+              Near(back.font.pointSize, 20.0),
+          @"text fields %@", [back plistRepresentation]);
+    CHECK([INKText textWithPlistRepresentation:@{ @"kind": @"text" }] == nil, @"text without text");
+    CHECK([INKText textWithPlistRepresentation:@{ @"kind": @"stroke", @"text": @"x" }] == nil, @"wrong kind");
+}
+
+#pragma mark Layer
+
+static INKLayer *SampleLayer(void) {
+    INKStroke *pen = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:3.0];
+    [pen addPoint:NSMakePoint(0, 0)];
+    [pen addPoint:NSMakePoint(50, 50)];
+    INKStroke *box = [[INKStroke alloc] initWithType:INKStrokeTypeRectangle color:Red() lineWidth:2.0];
+    [box setStartPoint:NSMakePoint(100, 100) endPoint:NSMakePoint(200, 150)];
+    INKText *label = [[INKText alloc] initWithText:@"Note" font:[NSFont systemFontOfSize:14.0] color:Red() origin:NSMakePoint(300, 10)];
+    return [[INKLayer alloc] initWithItems:@[pen, box, label]];
+}
+
+static void TestLayerSavedForm(void) {
+    INKLayer *layer = SampleLayer();
+    NSDictionary *plist = [layer plistRepresentation];
+    CHECK([plist[@"format"] isEqual:@"InkKit"] && [plist[@"version"] isEqual:@1], @"header %@", plist);
+    CHECK([NSPropertyListSerialization propertyList:plist isValidForFormat:NSPropertyListXMLFormat_v1_0], @"valid property list");
+
+    NSError *error = nil;
+    NSData *json = [NSJSONSerialization dataWithJSONObject:plist options:0 error:&error];
+    CHECK(json != nil, @"JSON-safe: %@", error);
+    id parsed = json ? [NSJSONSerialization JSONObjectWithData:json options:0 error:&error] : nil;
+    INKLayer *back = [INKLayer layerWithPlistRepresentation:parsed error:&error];
+    CHECK(back.items.count == 3, @"round trip through JSON: %@", error);
+    CHECK([[back plistRepresentation] isEqualToDictionary:[[INKLayer layerWithPlistRepresentation:plist error:NULL] plistRepresentation]],
+          @"JSON and plist read the same");
+
+    error = nil;
+    CHECK([INKLayer layerWithPlistRepresentation:@{ @"format": @"InkKit", @"version": @2, @"items": @[] } error:&error] == nil &&
+              error.code == 2,
+          @"a newer version is refused");
+    CHECK([INKLayer layerWithPlistRepresentation:@{ @"items": @[] } error:&error] == nil && error.code == 1, @"not InkKit");
+    CHECK([INKLayer layerWithPlistRepresentation:@[] error:NULL] == nil, @"not a dictionary");
+    NSMutableDictionary *mixed = [plist mutableCopy];
+    mixed[@"items"] = [plist[@"items"] arrayByAddingObject:@{ @"kind": @"sticker", @"x": @1 }];
+    CHECK([INKLayer layerWithPlistRepresentation:mixed error:NULL].items.count == 3, @"unknown kinds are skipped");
+}
+
+@interface ChangeCounter : NSObject <INKLayerDelegate>
+@property (nonatomic, assign) NSInteger changes;
+@end
+
+@implementation ChangeCounter
+- (void)inkLayerDidChange:(INKLayer *)layer {
+    self.changes++;
+}
+@end
+
+static void TestLayerUndo(void) {
+    INKLayer *layer = SampleLayer();
+    NSArray *original = layer.items;
+    NSUndoManager *undo = ManualUndo();
+    layer.undoManager = undo;
+    ChangeCounter *counter = [[ChangeCounter alloc] init];
+    layer.delegate = counter;
+
+    INKStroke *extra = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:1.0];
+    [extra addPoint:NSMakePoint(1, 1)];
+    Grouped(undo, ^{ [layer addItem:extra actionName:@"Pen"]; });
+    CHECK(layer.items.count == 4 && [undo.undoActionName isEqualToString:@"Pen"], @"add, named %@", undo.undoActionName);
+    [undo undo];
+    CHECK(layer.items.count == 3, @"undo add");
+    [undo redo];
+    CHECK(layer.items.lastObject == extra, @"redo add");
+
+    Grouped(undo, ^{ [layer removeItems:@[original[0], original[2]] actionName:@"Erase"]; });
+    CHECK(layer.items.count == 2, @"remove two");
+    [undo undo];
+    CHECK(layer.items.count == 4 && layer.items[0] == original[0] && layer.items[2] == original[2], @"undo puts them back in place");
+
+    NSRect before = [original[1] bounds];
+    Grouped(undo, ^{ [layer moveItems:@[original[1]] by:NSMakePoint(10, -5) actionName:@"Move"]; });
+    CHECK(NSEqualRects([original[1] bounds], NSOffsetRect(before, 10, -5)), @"move");
+    [undo undo];
+    CHECK(NSEqualRects([original[1] bounds], before), @"undo move");
+    [undo redo];
+    CHECK(NSEqualRects([original[1] bounds], NSOffsetRect(before, 10, -5)), @"redo move");
+
+    INKText *edited = [original[2] copy];
+    edited.text = @"Changed";
+    Grouped(undo, ^{ [layer replaceItem:original[2] withItem:edited actionName:@"Edit Text"]; });
+    CHECK(layer.items[2] == edited, @"replace keeps the place in the order");
+    [undo undo];
+    CHECK(layer.items[2] == original[2] && [((INKText *)original[2]).text isEqualToString:@"Note"], @"undo replace");
+
+    Grouped(undo, ^{ [layer bringItemsToFront:@[original[0]] actionName:@"Bring to Front"]; });
+    CHECK(layer.items.lastObject == original[0], @"bring to front");
+    [undo undo];
+    CHECK(layer.items.firstObject == original[0], @"undo bring to front");
+
+    Grouped(undo, ^{ [layer removeAllItemsWithActionName:@"Clear Ink"]; });
+    CHECK(layer.items.count == 0, @"clear");
+    [undo undo];
+    CHECK(layer.items.count == 4, @"undo clear");
+    CHECK(counter.changes >= 14, @"delegate told of every change (%ld)", (long)counter.changes);
+
+    INKLayer *quiet = SampleLayer();
+    [quiet addItem:extra actionName:@"Pen"];
+    CHECK(quiet.items.count == 4, @"works without an undo manager");
+}
+
+#pragma mark Overlay
+
+static INKOverlayView *MakeOverlay(void) {
+    INKOverlayView *overlay = [[INKOverlayView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    overlay.inkLayer = [[INKLayer alloc] init];
+    overlay.inkLayer.undoManager = ManualUndo();
+    overlay.color = Red();
+    return overlay;
+}
+
+static void TestOverlayCamera(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    [overlay setWorldOffset:NSMakePoint(100, 50) scale:2.0];
+    NSPoint world = [overlay worldPointForViewPoint:NSMakePoint(20, 40)];
+    CHECK(Near(world.x, 110) && Near(world.y, 70), @"view → world %@", NSStringFromPoint(world));
+    NSPoint view = [overlay viewPointForWorldPoint:world];
+    CHECK(Near(view.x, 20) && Near(view.y, 40), @"world → view %@", NSStringFromPoint(view));
+    CHECK(overlay.isFlipped, @"flipped, like the world");
+}
+
+static void TestOverlayPassThrough(void) {
+    NSView *canvas = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    INKOverlayView *overlay = MakeOverlay();
+    [canvas addSubview:overlay];
+    CHECK([overlay hitTest:NSMakePoint(50, 50)] == nil, @"no tool: everything passes through");
+    overlay.tool = INKToolPen;
+    CHECK([overlay hitTest:NSMakePoint(50, 50)] == overlay, @"a drawing tool takes presses");
+
+    INKStroke *stroke = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:4.0];
+    [stroke addPoint:NSMakePoint(10, 10)];
+    [stroke addPoint:NSMakePoint(200, 10)];
+    Grouped(overlay.inkLayer.undoManager, ^{ [overlay.inkLayer addItem:stroke actionName:nil]; });
+    overlay.tool = INKToolSelect;
+    NSPoint onInk = [canvas convertPoint:NSMakePoint(100, 11) fromView:overlay];
+    NSPoint offInk = [canvas convertPoint:NSMakePoint(100, 200) fromView:overlay];
+    CHECK([overlay hitTest:onInk] == overlay, @"select: ink takes the press");
+    CHECK([overlay hitTest:offInk] == nil, @"select: away from ink passes through");
+    [overlay cancelInk];
+    CHECK(overlay.tool == INKToolNone, @"Esc drops back to pass-through");
+}
+
+static void TestOverlayDrawing(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    [overlay setWorldOffset:NSMakePoint(1000, 2000) scale:0.5];
+    overlay.tool = INKToolPen;
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(10, 10) clickCount:1 shift:NO];
+        [overlay dragToViewPoint:NSMakePoint(50, 30)];
+        [overlay releaseAtViewPoint:NSMakePoint(90, 50)];
+    });
+    CHECK(overlay.inkLayer.items.count == 1, @"pen adds a stroke");
+    INKStroke *stroke = (INKStroke *)overlay.inkLayer.items.firstObject;
+    NSPoint first = [[stroke points][0] pointValue];
+    CHECK(Near(first.x, 1020) && Near(first.y, 2020), @"points are in world coordinates %@", NSStringFromPoint(first));
+    CHECK([undo.undoActionName isEqualToString:@"Pen"], @"undo named Pen");
+    [undo undo];
+    CHECK(overlay.inkLayer.items.count == 0, @"undo removes the stroke");
+
+    overlay.tool = INKToolArrow;
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(10, 10) clickCount:1 shift:NO];
+        [overlay releaseAtViewPoint:NSMakePoint(11, 11)];
+    });
+    CHECK(overlay.inkLayer.items.count == 0, @"a click with the arrow tool draws nothing");
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(10, 10) clickCount:1 shift:NO];
+        [overlay dragToViewPoint:NSMakePoint(60, 10)];
+        [overlay releaseAtViewPoint:NSMakePoint(110, 10)];
+    });
+    CHECK(overlay.inkLayer.items.count == 1 && [(INKStroke *)overlay.inkLayer.items[0] points].count == 2, @"an arrow has two points");
+}
+
+static void TestOverlayEraseSelectMove(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    for (NSInteger row = 0; row < 3; row++) {
+        INKStroke *stroke = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:2.0];
+        [stroke addPoint:NSMakePoint(20, 20 + row * 40)];
+        [stroke addPoint:NSMakePoint(200, 20 + row * 40)];
+        Grouped(overlay.inkLayer.undoManager, ^{ [overlay.inkLayer addItem:stroke actionName:nil]; });
+    }
+    [undo removeAllActions];
+    NSArray *items = overlay.inkLayer.items;
+
+    overlay.tool = INKToolEraser;
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(100, 0) clickCount:1 shift:NO];
+        [overlay dragToViewPoint:NSMakePoint(100, 70)]; // crosses the first two
+        [overlay releaseAtViewPoint:NSMakePoint(100, 70)];
+    });
+    CHECK(overlay.inkLayer.items.count == 1 && overlay.inkLayer.items[0] == items[2], @"eraser takes what it crosses");
+    [undo undo];
+    CHECK(overlay.inkLayer.items.count == 3, @"one undo brings back the whole drag");
+
+    overlay.tool = INKToolSelect;
+    [overlay pressAtViewPoint:NSMakePoint(100, 21) clickCount:1 shift:NO];
+    [overlay releaseAtViewPoint:NSMakePoint(100, 21)];
+    CHECK(overlay.selectedItems.count == 1 && overlay.selectedItems[0] == items[0], @"click selects");
+    [overlay pressAtViewPoint:NSMakePoint(100, 100) clickCount:1 shift:YES];
+    [overlay releaseAtViewPoint:NSMakePoint(100, 100)];
+    CHECK(overlay.selectedItems.count == 2, @"shift-click adds");
+
+    NSRect before = [items[0] bounds];
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(100, 20) clickCount:1 shift:NO];
+        [overlay dragToViewPoint:NSMakePoint(120, 25)];
+        [overlay releaseAtViewPoint:NSMakePoint(130, 30)];
+    });
+    CHECK(NSEqualRects([items[0] bounds], NSOffsetRect(before, 30, 10)), @"drag moves the selection %@", NSStringFromRect([items[0] bounds]));
+    CHECK(overlay.selectedItems.count == 2, @"dragging a selected item keeps the selection");
+    [undo undo];
+    CHECK(NSEqualRects([items[0] bounds], before), @"undo move");
+
+    Grouped(undo, ^{ [overlay deleteSelection]; });
+    CHECK(overlay.inkLayer.items.count == 1 && overlay.selectedItems.count == 0, @"delete removes the selection");
+    [undo undo];
+    CHECK(overlay.inkLayer.items.count == 3, @"undo delete");
+}
+
+static void TestOverlayText(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    [overlay setWorldOffset:NSMakePoint(10, 10) scale:2.0];
+    overlay.tool = INKToolText;
+    [overlay pressAtViewPoint:NSMakePoint(40, 60) clickCount:1 shift:NO];
+    CHECK(overlay.isEditingText, @"a click starts a label");
+    NSTextView *editor = [overlay valueForKey:@"editor"];
+    CHECK(Near(editor.font.pointSize, overlay.font.pointSize * 2.0), @"the field is zoomed (%g)", editor.font.pointSize);
+    editor.string = @"Ship it";
+    Grouped(undo, ^{ [overlay endTextEditing]; });
+    CHECK(overlay.inkLayer.items.count == 1, @"typing then leaving adds a label");
+    INKText *label = (INKText *)overlay.inkLayer.items.firstObject;
+    CHECK([label.text isEqualToString:@"Ship it"] && Near(label.origin.x, 30) && Near(label.origin.y, 40), @"label %@",
+          [label plistRepresentation]);
+
+    NSPoint onLabel = [overlay viewPointForWorldPoint:NSMakePoint(label.origin.x + 5, label.origin.y + 5)];
+    [overlay pressAtViewPoint:onLabel clickCount:1 shift:NO];
+    editor = [overlay valueForKey:@"editor"];
+    CHECK([editor.string isEqualToString:@"Ship it"], @"clicking a label edits it");
+    editor.string = @"Shipped";
+    Grouped(undo, ^{ [overlay endTextEditing]; });
+    CHECK([((INKText *)overlay.inkLayer.items.firstObject).text isEqualToString:@"Shipped"], @"edit replaces the text");
+    [undo undo];
+    CHECK([((INKText *)overlay.inkLayer.items.firstObject).text isEqualToString:@"Ship it"], @"undo edit");
+
+    [overlay pressAtViewPoint:onLabel clickCount:1 shift:NO];
+    ((NSTextView *)[overlay valueForKey:@"editor"]).string = @"   ";
+    Grouped(undo, ^{ [overlay endTextEditing]; });
+    CHECK(overlay.inkLayer.items.count == 0, @"emptying a label deletes it");
+
+    [overlay pressAtViewPoint:NSMakePoint(200, 200) clickCount:1 shift:NO];
+    [overlay endTextEditing];
+    CHECK(overlay.inkLayer.items.count == 0, @"an empty new label adds nothing");
+}
+
+static NSBitmapImageRep *Render(NSView *view) {
+    NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+    [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+    return rep;
+}
+
+/// The colour at a view point (flipped view: y down), from a rendering.
+static NSColor *PixelAt(NSBitmapImageRep *rep, NSView *view, NSPoint point) {
+    CGFloat sx = rep.pixelsWide / NSWidth(view.bounds), sy = rep.pixelsHigh / NSHeight(view.bounds);
+    return [rep colorAtX:(NSInteger)(point.x * sx) y:(NSInteger)(point.y * sy)];
+}
+
+static void TestOverlayRendering(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    INKStroke *stroke = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:6.0];
+    [stroke addPoint:NSMakePoint(110, 60)];
+    [stroke addPoint:NSMakePoint(160, 60)];
+    Grouped(overlay.inkLayer.undoManager, ^{ [overlay.inkLayer addItem:stroke actionName:nil]; });
+    [overlay setWorldOffset:NSMakePoint(100, 50) scale:2.0]; // world (110,60) → view (20,20); (160,60) → (120,20)
+
+    NSBitmapImageRep *rep = Render(overlay);
+    NSColor *on = [PixelAt(rep, overlay, NSMakePoint(70, 20)) colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
+    NSColor *off = PixelAt(rep, overlay, NSMakePoint(70, 100));
+    CHECK(on.alphaComponent > 0.9 && on.redComponent > 0.9 && on.greenComponent < 0.25, @"the stroke draws where the camera puts it: %@", on);
+    CHECK(off.alphaComponent < 0.01, @"the rest stays transparent: %@", off);
+
+    overlay.inkLayer.opacity = 0.5;
+    rep = Render(overlay);
+    CGFloat alpha = PixelAt(rep, overlay, NSMakePoint(70, 20)).alphaComponent;
+    CHECK(alpha > 0.4 && alpha < 0.6, @"layer opacity applies (%g)", alpha);
+}
+
+static void TestPalette(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    INKPalette *palette = [[INKPalette alloc] initWithFrame:NSMakeRect(0, 0, 600, 28)];
+    palette.overlay = overlay;
+    CHECK([palette preferredSize].width > 100, @"the palette has a size");
+    NSSegmentedControl *tools = [palette valueForKey:@"toolControl"];
+    tools.selectedSegment = 1; // Pen
+    [palette performSelector:@selector(toolClicked:) withObject:tools];
+    CHECK(overlay.tool == INKToolPen, @"clicking Pen picks the pen");
+    tools.selectedSegment = 1;
+    [palette performSelector:@selector(toolClicked:) withObject:tools];
+    CHECK(overlay.tool == INKToolNone, @"clicking the active tool again puts the ink away");
+    overlay.tool = INKToolEraser;
+    CHECK(tools.selectedSegment == 6, @"the palette follows the overlay (%ld)", (long)tools.selectedSegment);
+}
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        TestColors();
+        TestStrokeRoundTrip();
+        TestStrokeRejectsBadInput();
+        TestStrokeHitTesting();
+        TestText();
+        TestLayerSavedForm();
+        TestLayerUndo();
+        TestOverlayCamera();
+        TestOverlayPassThrough();
+        TestOverlayDrawing();
+        TestOverlayEraseSelectMove();
+        TestOverlayText();
+        TestOverlayRendering();
+        TestPalette();
+        printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
+    }
+    return gFailures == 0 ? 0 : 1;
+}

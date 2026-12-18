@@ -1,0 +1,117 @@
+/*
+ * InkKit - freehand ink and markup for AppKit and GNUstep canvases.
+ * Copyright (C) 2025-2026 Daniel Boyd
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
+ * 02110-1301 USA.
+ *
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ */
+#import <AppKit/AppKit.h>
+#import "INKLayer.h"
+#import "INKStroke.h"
+#import "INKText.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, INKTool) {
+    /// Pass-through: the overlay takes no events, so the canvas underneath works as usual.
+    INKToolNone = 0,
+    /// Click an item to select it (Shift adds or removes), drag to move, double-click text to edit,
+    /// Delete removes. Clicks away from ink pass through to the canvas.
+    INKToolSelect,
+    INKToolPen,
+    INKToolHighlighter,
+    INKToolArrow,
+    INKToolRectangle,
+    /// Click to type a label; click a label to edit it.
+    INKToolText,
+    /// Drag over items to remove them (one undo step per drag).
+    INKToolEraser
+};
+
+@class INKOverlayView;
+
+/// Posted after the tool changes (object: the overlay), for palettes and other observers.
+FOUNDATION_EXPORT NSString * const INKOverlayToolDidChangeNotification;
+
+@protocol INKOverlayViewDelegate <NSObject>
+@optional
+/// After the tool changes, including Esc dropping back to INKToolNone.
+- (void)inkOverlay:(INKOverlayView *)overlay didChangeTool:(INKTool)tool;
+- (void)inkOverlayDidChangeSelection:(INKOverlayView *)overlay;
+@end
+
+/// A transparent view that draws an INKLayer over a zoomable, pannable canvas and lets the user
+/// draw on it.
+///
+/// Add it as the canvas's top subview, framed to the canvas's bounds. Keep its camera in step with
+/// the canvas's by calling -setWorldOffset:scale: whenever the canvas zooms or pans (it redraws
+/// itself). World coordinates are y down: worldOffset is the world point at the overlay's top-left
+/// corner, and one world unit is `scale` points on screen.
+///
+/// With INKToolNone, -hitTest: returns nil and every event reaches the canvas. With a tool active,
+/// the overlay takes mouse presses, becomes first responder, and passes the scroll wheel,
+/// magnification and other mouse buttons on to its next responder (the canvas). Esc ends text
+/// editing, clears the selection and drops back to INKToolNone, returning first responder to
+/// `returnResponder` (default: the superview).
+@interface INKOverlayView : NSView
+
+@property (nonatomic, strong) INKLayer *inkLayer;
+@property (nonatomic, assign) INKTool tool;
+@property (nonatomic, weak, nullable) id<INKOverlayViewDelegate> delegate;
+@property (nonatomic, weak, nullable) NSResponder *returnResponder;
+
+/// The camera: world point at the top-left corner, and points per world unit.
+@property (nonatomic, assign, readonly) NSPoint worldOffset;
+@property (nonatomic, assign, readonly) CGFloat scale;
+- (void)setWorldOffset:(NSPoint)worldOffset scale:(CGFloat)scale;
+
+/// Pen, arrow, rectangle and text colour.
+@property (nonatomic, copy) NSColor *color;
+/// Highlighter colour (drawn at 35% opacity).
+@property (nonatomic, copy) NSColor *highlighterColor;
+/// Pen, arrow and rectangle width, in world units.
+@property (nonatomic, assign) CGFloat lineWidth;
+/// Highlighter width, in world units.
+@property (nonatomic, assign) CGFloat highlighterWidth;
+/// New labels' font, at scale 1 (world units).
+@property (nonatomic, strong) NSFont *font;
+@property (nonatomic, assign) INKTextStyle textStyle;
+/// Arrows and rectangles get a white edge (INKStroke.outlined). Off by default.
+@property (nonatomic, assign) BOOL outlinesShapes;
+
+@property (nonatomic, copy, readonly) NSArray<id<INKItem>> *selectedItems;
+- (void)selectItems:(NSArray<id<INKItem>> *)items;
+- (void)deleteSelection;
+/// YES while a label is being typed.
+@property (nonatomic, readonly, getter=isEditingText) BOOL editingText;
+/// Finishes typing a label (as clicking away does).
+- (void)endTextEditing;
+
+- (NSPoint)worldPointForViewPoint:(NSPoint)point;
+- (NSPoint)viewPointForWorldPoint:(NSPoint)point;
+- (NSRect)viewRectForWorldRect:(NSRect)rect;
+
+/// The gestures the mouse methods perform, by view point: for tests and automation.
+- (void)pressAtViewPoint:(NSPoint)point clickCount:(NSInteger)clickCount shift:(BOOL)shift;
+- (void)dragToViewPoint:(NSPoint)point;
+- (void)releaseAtViewPoint:(NSPoint)point;
+/// Esc's action.
+- (void)cancelInk;
+
+@end
+
+NS_ASSUME_NONNULL_END

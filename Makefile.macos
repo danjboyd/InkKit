@@ -1,0 +1,30 @@
+# InkKit on macOS without GNUstep: make -f Makefile.macos [check|demo]
+CC = clang
+CFLAGS = -fobjc-arc -Wall -Wextra -Wno-unused-parameter -ISource
+SOURCES = $(wildcard Source/*.m)
+OBJECTS = $(patsubst Source/%.m,build/%.o,$(SOURCES))
+
+all: build/libInkKit.a
+
+build/%.o: Source/%.m $(wildcard Source/*.h)
+	@mkdir -p build
+	$(CC) $(CFLAGS) -c $< -o $@
+
+build/libInkKit.a: $(OBJECTS)
+	libtool -static -o $@ $^
+
+build/INKTests: Tests/INKTests.m build/libInkKit.a
+	$(CC) $(CFLAGS) $< build/libInkKit.a -framework AppKit -o $@
+
+check: build/INKTests
+	./build/INKTests
+
+build/InkDemo: Examples/InkDemo.m build/libInkKit.a
+	$(CC) $(CFLAGS) $< build/libInkKit.a -framework AppKit -o $@
+
+demo: build/InkDemo
+
+clean:
+	rm -rf build
+
+.PHONY: all check demo clean

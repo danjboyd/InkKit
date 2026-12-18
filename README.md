@@ -1,0 +1,85 @@
+# InkKit
+
+Freehand ink and markup for zoomable, pannable canvases, in Objective-C for GNUstep and macOS (AppKit).
+
+InkKit is a transparent layer that sits over your canvas. People can draw on it with a pen, highlighter, arrow, rectangle and text, and select, move or erase what they've drawn. The ink is kept in your canvas's world coordinates, so it stays put on the table as people zoom and pan. It saves as a small property list, which also works as JSON, and its undo steps go on your canvas's own undo stack.
+
+It started as the markup tools of [ScreenshotTool](https://github.com/danjboyd/ScreenshotTool).
+
+## Pieces
+
+| Class | What it is |
+| --- | --- |
+| `INKStroke` | Pen, highlighter, arrow or rectangle: a colour, a width and points. |
+| `INKText` | A text label, which can be plain, outlined, shadowed or on a background box. |
+| `INKLayer` | The ordered list of items. It draws them, hit-tests them, makes undoable changes and saves them. |
+| `INKOverlayView` | The transparent view you put over your canvas. It handles the tools, the mouse and the camera. |
+| `INKPalette` | An optional tool bar: tools, a colour well and widths. You can use your own controls instead. |
+
+## Using it
+
+```objc
+#import <InkKit/InkKit.h>
+
+INKOverlayView *ink = [[INKOverlayView alloc] initWithFrame:canvas.bounds];
+ink.inkLayer = [INKLayer layerWithPlistRepresentation:saved error:NULL] ?: [[INKLayer alloc] init];
+ink.inkLayer.undoManager = canvas.window.undoManager;  // one undo stack for ink and cards
+ink.inkLayer.delegate = self;                           // -inkLayerDidChange: is the time to save
+ink.inkLayer.opacity = 0.85;                            // your look; not saved with the data
+[canvas addSubview:ink];                                // on top, framed to the canvas
+
+// Whenever the canvas zooms or pans (including every step of an animated zoom):
+[ink setWorldOffset:camera.offset scale:camera.scale];  // offset = world point at the top-left corner
+
+// When the canvas's frame changes (if it doesn't autoresize its subviews):
+ink.frame = canvas.bounds;
+
+// Saving:
+NSDictionary *plist = [ink.inkLayer plistRepresentation];
+```
+
+**Coordinates.** World coordinates are y down. The overlay is flipped. A world point `w` appears at view point `(w - worldOffset) × scale`.
+
+**Events.**
+- **`INKToolNone` (the default):** `hitTest:` returns nil, so your canvas gets every event.
+- **With a tool active:** the overlay takes mouse presses and becomes first responder.
+  - **Scroll wheel, pinch and other mouse buttons** go on to its next responder (the canvas), so people can zoom and pan mid-drawing.
+  - **Select tool:** only presses on ink are taken; presses elsewhere still reach the canvas.
+  - **Esc** finishes any typing, clears the selection, drops back to `INKToolNone`, and hands first responder back to `returnResponder` (by default, the superview).
+
+**Undo.**
+- Every change made through `INKLayer` registers its inverse with the layer's `undoManager`.
+- A drag counts as one undo step: a pen stroke, an eraser pass, or a move.
+- The layer holds the undo manager weakly, so the host owns it.
+
+**Saved form.**
+
+```json
+{"format": "InkKit", "version": 1, "items": [
+  {"kind": "stroke", "type": 0, "color": "0.85,0.15,0.15,1", "lineWidth": 3, "points": [[10, 20], [30, 25]]},
+  {"kind": "text", "text": "Ship it", "fontName": "Helvetica", "fontSize": 18, "color": "0,0,0,1",
+   "origin": [40, 60], "boxSize": [70, 22], "widthIsFixed": false, "style": 0, "alignment": 0}
+]}
+```
+
+- **Stroke types:** 0 pen, 1 highlighter, 2 arrow, 3 rectangle.
+- **Text styles:** 0 plain, 1 outline, 2 shadow, 3 background.
+- **Alignment:** 0 left, 1 centre, 2 right.
+- **Reading:** a newer `version` is refused with an error. An item of a kind this version doesn't know is skipped, and the rest still load.
+
+## Building
+
+- **GNUstep:**
+  - `make` builds a shared library;
+  - `make shared=no` builds a static one;
+  - `make check` runs the tests (needs a display, or Xvfb);
+  - `make install` installs the library.
+- **macOS:**
+  - `make -f Makefile.macos check` builds `build/libInkKit.a` and runs the tests;
+  - `make -f Makefile.macos demo` builds `build/InkDemo`.
+
+`Examples/InkDemo.m` is a small table with cards. You can pan it by dragging or scrolling, zoom it with Ctrl+scroll or a pinch, and draw on it with the palette.
+
+## Licence
+
+GNU Lesser General Public License, version 2.1 or later. See `COPYING`.

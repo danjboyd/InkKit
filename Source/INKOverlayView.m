@@ -1,0 +1,662 @@
+/*
+ * InkKit - freehand ink and markup for AppKit and GNUstep canvases.
+ * Copyright (C) 2025-2026 Daniel Boyd
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
+ * 02110-1301 USA.
+ *
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ */
+#import "INKOverlayView.h"
+#import "INKSupport.h"
+
+/// How near (in screen points) a press must be to an item to hit it.
+NSString * const INKOverlayToolDidChangeNotification = @"INKOverlayToolDidChangeNotification";
+
+static const CGFloat INKHitSlop = 5.0;
+/// Arrows and rectangles shorter than this on screen are dropped as stray clicks.
+static const CGFloat INKMinimumShapeLength = 3.0;
+
+@interface INKOverlayView () <NSTextViewDelegate>
+@property (nonatomic, assign, readwrite) NSPoint worldOffset;
+@property (nonatomic, assign, readwrite) CGFloat scale;
+@property (nonatomic, strong) NSMutableArray<id<INKItem>> *selection;
+/// The stroke being drawn, not yet in the layer.
+@property (nonatomic, strong, nullable) INKStroke *liveStroke;
+/// Items the eraser has passed over this drag; removed on release.
+@property (nonatomic, strong) NSMutableArray<id<INKItem>> *pendingErase;
+@property (nonatomic, assign) NSPoint lastEraserPoint;
+/// The selection's move so far this drag (world), applied on release.
+@property (nonatomic, assign) BOOL movingSelection;
+@property (nonatomic, assign) NSPoint moveStart;
+@property (nonatomic, assign) NSPoint moveDelta;
+/// Text editing: the field, and the label being edited (nil for a new one) and its origin.
+@property (nonatomic, strong, nullable) NSTextView *editor;
+@property (nonatomic, strong, nullable) INKText *editedText;
+@property (nonatomic, assign) NSPoint editOrigin;
+@property (nonatomic, assign) BOOL committingText;
+@end
+
+@implementation INKOverlayView
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _inkLayer = [[INKLayer alloc] init];
+        _scale = 1.0;
+        _worldOffset = NSZeroPoint;
+        _color = [NSColor colorWithDeviceRed:0.85 green:0.15 blue:0.15 alpha:1.0];
+        _highlighterColor = [NSColor colorWithDeviceRed:1.0 green:0.85 blue:0.0 alpha:1.0];
+        _lineWidth = 3.0;
+        _highlighterWidth = 14.0;
+        _font = [NSFont systemFontOfSize:18.0];
+        _textStyle = INKTextStylePlain;
+        _selection = [[NSMutableArray alloc] init];
+        _pendingErase = [[NSMutableArray alloc] init];
+        [self observeLayer:_inkLayer];
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (BOOL)isFlipped {
+    return YES;
+}
+
+- (BOOL)isOpaque {
+    return NO;
+}
+
+#pragma mark Layer and camera
+
+- (void)observeLayer:(INKLayer *)layer {
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:INKLayerDidChangeNotification object:nil];
+    if (layer) {
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(layerDidChange:)
+                                                     name:INKLayerDidChangeNotification
+                                                   object:layer];
+    }
+}
+
+- (void)setInkLayer:(INKLayer *)inkLayer {
+    if (inkLayer == _inkLayer) {
+        return;
+    }
+    [self endTextEditing];
+    _inkLayer = inkLayer ?: [[INKLayer alloc] init];
+    [self observeLayer:_inkLayer];
+    [self.selection removeAllObjects];
+    [self setNeedsDisplay:YES];
+    [self selectionDidChange];
+}
+
+- (void)layerDidChange:(NSNotification *)notification {
+    // Undo can take selected items away.
+    NSArray *items = self.inkLayer.items;
+    NSUInteger before = self.selection.count;
+    NSMutableArray *kept = [[NSMutableArray alloc] init];
+    for (id<INKItem> item in self.selection) {
+        if ([items indexOfObjectIdenticalTo:item] != NSNotFound) {
+            [kept addObject:item];
+        }
+    }
+    self.selection = kept;
+    if (kept.count != before) {
+        [self selectionDidChange];
+    }
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setWorldOffset:(NSPoint)worldOffset scale:(CGFloat)scale {
+    self.worldOffset = worldOffset;
+    self.scale = scale > 0.0 ? scale : 1.0;
+    [self placeEditor];
+    [self setNeedsDisplay:YES];
+}
+
+- (NSPoint)worldPointForViewPoint:(NSPoint)point {
+    return NSMakePoint(point.x / self.scale + self.worldOffset.x, point.y / self.scale + self.worldOffset.y);
+}
+
+- (NSPoint)viewPointForWorldPoint:(NSPoint)point {
+    return NSMakePoint((point.x - self.worldOffset.x) * self.scale, (point.y - self.worldOffset.y) * self.scale);
+}
+
+- (NSRect)viewRectForWorldRect:(NSRect)rect {
+    NSPoint origin = [self viewPointForWorldPoint:rect.origin];
+    return NSMakeRect(origin.x, origin.y, rect.size.width * self.scale, rect.size.height * self.scale);
+}
+
+- (NSRect)worldRectForViewRect:(NSRect)rect {
+    NSPoint origin = [self worldPointForViewPoint:rect.origin];
+    return NSMakeRect(origin.x, origin.y, rect.size.width / self.scale, rect.size.height / self.scale);
+}
+
+#pragma mark Tool
+
+- (void)setTool:(INKTool)tool {
+    if (tool == _tool) {
+        return;
+    }
+    [self endTextEditing];
+    [self abandonGesture];
+    _tool = tool;
+    if (tool != INKToolSelect && self.selection.count > 0) {
+        [self.selection removeAllObjects];
+        [self selectionDidChange];
+    }
+    NSWindow *window = self.window;
+    if (tool == INKToolNone) {
+        if (window.firstResponder == self) {
+            [window makeFirstResponder:(self.returnResponder ?: self.superview)];
+        }
+    } else if (window && window.firstResponder != self) {
+        [window makeFirstResponder:self];
+    }
+    [window invalidateCursorRectsForView:self];
+    [self setNeedsDisplay:YES];
+    id<INKOverlayViewDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(inkOverlay:didChangeTool:)]) {
+        [delegate inkOverlay:self didChangeTool:tool];
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:INKOverlayToolDidChangeNotification object:self];
+}
+
+- (void)abandonGesture {
+    self.liveStroke = nil;
+    [self.pendingErase removeAllObjects];
+    self.movingSelection = NO;
+    self.moveDelta = NSZeroPoint;
+}
+
+- (void)cancelInk {
+    [self endTextEditing];
+    [self abandonGesture];
+    self.tool = INKToolNone;
+}
+
+#pragma mark Selection
+
+- (NSArray<id<INKItem>> *)selectedItems {
+    return [self.selection copy];
+}
+
+- (void)selectItems:(NSArray<id<INKItem>> *)items {
+    NSArray *all = self.inkLayer.items;
+    NSMutableArray *chosen = [[NSMutableArray alloc] init];
+    for (id<INKItem> item in items) {
+        if ([all indexOfObjectIdenticalTo:item] != NSNotFound && [chosen indexOfObjectIdenticalTo:item] == NSNotFound) {
+            [chosen addObject:item];
+        }
+    }
+    self.selection = chosen;
+    [self setNeedsDisplay:YES];
+    [self selectionDidChange];
+}
+
+- (void)selectionDidChange {
+    id<INKOverlayViewDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(inkOverlayDidChangeSelection:)]) {
+        [delegate inkOverlayDidChangeSelection:self];
+    }
+}
+
+- (void)deleteSelection {
+    if (self.selection.count == 0) {
+        return;
+    }
+    NSArray *items = [self.selection copy];
+    [self.selection removeAllObjects];
+    [self.inkLayer removeItems:items actionName:@"Delete"];
+    [self selectionDidChange];
+}
+
+- (BOOL)isSelected:(id<INKItem>)item {
+    return [self.selection indexOfObjectIdenticalTo:item] != NSNotFound;
+}
+
+#pragma mark Events
+
+- (NSView *)hitTest:(NSPoint)point {
+    if (self.isHidden) {
+        return nil;
+    }
+    NSView *hit = [super hitTest:point];
+    if (hit && self.editor && (hit == self.editor || [hit isDescendantOf:self.editor])) {
+        return hit;
+    }
+    if (self.tool == INKToolNone) {
+        return nil;
+    }
+    if (hit != self) {
+        return hit;
+    }
+    if (self.tool == INKToolSelect) {
+        // Only ink: clicks elsewhere reach the canvas.
+        NSPoint local = [self convertPoint:point fromView:self.superview];
+        return [self itemAtViewPoint:local] ? self : nil;
+    }
+    return self;
+}
+
+- (id<INKItem>)itemAtViewPoint:(NSPoint)point {
+    NSPoint world = [self worldPointForViewPoint:point];
+    CGFloat tolerance = INKHitSlop / self.scale;
+    for (id<INKItem> item in [self.inkLayer.items reverseObjectEnumerator]) {
+        if (item == (id<INKItem>)self.editedText) {
+            continue;
+        }
+        if ([item containsPoint:world tolerance:tolerance]) {
+            return item;
+        }
+    }
+    return nil;
+}
+
+- (BOOL)acceptsFirstResponder {
+    return self.tool != INKToolNone;
+}
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    return YES;
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    if (self.tool != INKToolNone && self.window.firstResponder != self && !self.editor) {
+        [self.window makeFirstResponder:self];
+    }
+    [self pressAtViewPoint:point clickCount:event.clickCount shift:(event.modifierFlags & NSEventModifierFlagShift) != 0];
+}
+
+- (void)mouseDragged:(NSEvent *)event {
+    [self dragToViewPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+}
+
+- (void)mouseUp:(NSEvent *)event {
+    [self releaseAtViewPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+}
+
+- (void)keyDown:(NSEvent *)event {
+    NSString *characters = event.charactersIgnoringModifiers;
+    unichar key = characters.length > 0 ? [characters characterAtIndex:0] : 0;
+    if (key == 0x1b) {
+        [self cancelInk];
+        return;
+    }
+    if ((key == NSDeleteCharacter || key == NSBackspaceCharacter || key == NSDeleteFunctionKey) && self.selection.count > 0) {
+        [self deleteSelection];
+        return;
+    }
+    [super keyDown:event];
+}
+
+- (void)cancelOperation:(id)sender {
+    [self cancelInk];
+}
+
+- (void)resetCursorRects {
+    NSCursor *cursor = nil;
+    switch (self.tool) {
+        case INKToolPen:
+        case INKToolHighlighter:
+        case INKToolArrow:
+        case INKToolRectangle:
+        case INKToolEraser:
+            cursor = [NSCursor crosshairCursor];
+            break;
+        case INKToolText:
+            cursor = [NSCursor IBeamCursor];
+            break;
+        default:
+            break;
+    }
+    if (cursor) {
+        [self addCursorRect:self.visibleRect cursor:cursor];
+    }
+}
+
+#pragma mark Gestures
+
+- (void)pressAtViewPoint:(NSPoint)point clickCount:(NSInteger)clickCount shift:(BOOL)shift {
+    NSPoint world = [self worldPointForViewPoint:point];
+    if (self.editor) {
+        // A click away from the label being typed finishes it, and does nothing else.
+        [self endTextEditing];
+        return;
+    }
+    [self abandonGesture];
+    switch (self.tool) {
+        case INKToolPen:
+        case INKToolHighlighter: {
+            BOOL pen = self.tool == INKToolPen;
+            self.liveStroke = [[INKStroke alloc] initWithType:(pen ? INKStrokeTypePen : INKStrokeTypeHighlighter)
+                                                        color:(pen ? self.color : self.highlighterColor)
+                                                    lineWidth:(pen ? self.lineWidth : self.highlighterWidth)];
+            [self.liveStroke addPoint:world];
+            break;
+        }
+        case INKToolArrow:
+        case INKToolRectangle: {
+            self.liveStroke = [[INKStroke alloc] initWithType:(self.tool == INKToolArrow ? INKStrokeTypeArrow : INKStrokeTypeRectangle)
+                                                        color:self.color
+                                                    lineWidth:self.lineWidth];
+            self.liveStroke.outlined = self.outlinesShapes;
+            [self.liveStroke setStartPoint:world endPoint:world];
+            break;
+        }
+        case INKToolEraser:
+            self.lastEraserPoint = point;
+            [self eraseAtViewPoint:point];
+            break;
+        case INKToolText: {
+            id<INKItem> item = [self itemAtViewPoint:point];
+            if ([(NSObject *)item isKindOfClass:[INKText class]]) {
+                [self beginEditingText:(INKText *)item atWorldPoint:((INKText *)item).origin];
+            } else {
+                [self beginEditingText:nil atWorldPoint:world];
+            }
+            return;
+        }
+        case INKToolSelect: {
+            id<INKItem> item = [self itemAtViewPoint:point];
+            if (!item) {
+                if (!shift && self.selection.count > 0) {
+                    [self.selection removeAllObjects];
+                    [self selectionDidChange];
+                }
+                break;
+            }
+            if (clickCount >= 2 && [(NSObject *)item isKindOfClass:[INKText class]]) {
+                [self beginEditingText:(INKText *)item atWorldPoint:((INKText *)item).origin];
+                return;
+            }
+            if (shift) {
+                if ([self isSelected:item]) {
+                    [self.selection removeObjectIdenticalTo:item];
+                } else {
+                    [self.selection addObject:item];
+                }
+                [self selectionDidChange];
+            } else if (![self isSelected:item]) {
+                self.selection = [NSMutableArray arrayWithObject:item];
+                [self selectionDidChange];
+            }
+            if ([self isSelected:item]) {
+                self.movingSelection = YES;
+                self.moveStart = world;
+                self.moveDelta = NSZeroPoint;
+            }
+            break;
+        }
+        case INKToolNone:
+            break;
+    }
+    [self setNeedsDisplay:YES];
+}
+
+- (void)dragToViewPoint:(NSPoint)point {
+    NSPoint world = [self worldPointForViewPoint:point];
+    if (self.liveStroke) {
+        if ([self.liveStroke isShape]) {
+            [self.liveStroke setEndPoint:world];
+        } else {
+            [self.liveStroke addPoint:world];
+        }
+    } else if (self.tool == INKToolEraser) {
+        // Sample the path between events so a quick drag doesn't skip thin strokes.
+        NSPoint from = self.lastEraserPoint;
+        CGFloat distance = hypot(point.x - from.x, point.y - from.y);
+        NSInteger steps = MAX(1, (NSInteger)ceil(distance / 3.0));
+        for (NSInteger step = 1; step <= steps; step++) {
+            CGFloat t = (CGFloat)step / (CGFloat)steps;
+            [self eraseAtViewPoint:NSMakePoint(from.x + (point.x - from.x) * t, from.y + (point.y - from.y) * t)];
+        }
+        self.lastEraserPoint = point;
+    } else if (self.movingSelection) {
+        self.moveDelta = NSMakePoint(world.x - self.moveStart.x, world.y - self.moveStart.y);
+    }
+    [self setNeedsDisplay:YES];
+}
+
+- (void)releaseAtViewPoint:(NSPoint)point {
+    [self dragToViewPoint:point];
+    INKStroke *stroke = self.liveStroke;
+    if (stroke) {
+        self.liveStroke = nil;
+        BOOL keep = YES;
+        if ([stroke isShape]) {
+            NSArray<NSValue *> *points = [stroke points];
+            NSPoint a = [self viewPointForWorldPoint:points.firstObject.pointValue];
+            NSPoint b = [self viewPointForWorldPoint:points.lastObject.pointValue];
+            keep = hypot(b.x - a.x, b.y - a.y) >= INKMinimumShapeLength;
+        }
+        if (keep) {
+            [self.inkLayer addItem:stroke actionName:[self actionNameForStroke:stroke]];
+        }
+    } else if (self.tool == INKToolEraser && self.pendingErase.count > 0) {
+        NSArray *erased = [self.pendingErase copy];
+        [self.pendingErase removeAllObjects];
+        [self.inkLayer removeItems:erased actionName:@"Erase"];
+    } else if (self.movingSelection) {
+        NSPoint delta = self.moveDelta;
+        self.movingSelection = NO;
+        self.moveDelta = NSZeroPoint;
+        [self.inkLayer moveItems:[self.selection copy] by:delta actionName:@"Move"];
+    }
+    [self setNeedsDisplay:YES];
+}
+
+- (NSString *)actionNameForStroke:(INKStroke *)stroke {
+    switch (stroke.type) {
+        case INKStrokeTypeHighlighter:
+            return @"Highlighter";
+        case INKStrokeTypeArrow:
+            return @"Arrow";
+        case INKStrokeTypeRectangle:
+            return @"Rectangle";
+        default:
+            return @"Pen";
+    }
+}
+
+- (void)eraseAtViewPoint:(NSPoint)point {
+    NSPoint world = [self worldPointForViewPoint:point];
+    CGFloat tolerance = INKHitSlop / self.scale;
+    for (id<INKItem> item in [self.inkLayer.items reverseObjectEnumerator]) {
+        if ([self.pendingErase indexOfObjectIdenticalTo:item] == NSNotFound && [item containsPoint:world tolerance:tolerance]) {
+            [self.pendingErase addObject:item];
+        }
+    }
+}
+
+#pragma mark Text editing
+
+- (BOOL)isEditingText {
+    return self.editor != nil;
+}
+
+- (NSFont *)editorFontForText:(INKText *)text {
+    NSFont *font = text ? text.font : self.font;
+    return INKFontWithSize(font, MAX(1.0, font.pointSize * self.scale));
+}
+
+- (void)beginEditingText:(INKText *)text atWorldPoint:(NSPoint)world {
+    [self endTextEditing];
+    self.editedText = text;
+    self.editOrigin = world;
+    NSTextView *editor = [[NSTextView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 40.0, 20.0)];
+    editor.delegate = self;
+    editor.richText = NO;
+    editor.drawsBackground = NO;
+    editor.textContainerInset = NSZeroSize;
+    editor.textContainer.lineFragmentPadding = 0.0;
+    editor.horizontallyResizable = YES;
+    editor.verticallyResizable = YES;
+    editor.textContainer.widthTracksTextView = NO;
+    editor.textContainer.containerSize = NSMakeSize(1.0e6, 1.0e6);
+    editor.maxSize = NSMakeSize(1.0e6, 1.0e6);
+    editor.font = [self editorFontForText:text];
+    editor.textColor = text ? [text glyphColor] : (self.textStyle == INKTextStyleBackground ? [NSColor blackColor] : self.color);
+    editor.insertionPointColor = editor.textColor;
+    editor.alignment = text ? text.alignment : NSTextAlignmentLeft;
+    editor.string = text ? text.text : @"";
+    if (text && text.widthIsFixed) {
+        editor.horizontallyResizable = NO;
+        editor.textContainer.widthTracksTextView = YES;
+    }
+    self.editor = editor;
+    [self addSubview:editor];
+    [self placeEditor];
+    [self.window makeFirstResponder:editor];
+    [editor selectAll:nil];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)placeEditor {
+    NSTextView *editor = self.editor;
+    if (!editor) {
+        return;
+    }
+    INKText *text = self.editedText;
+    editor.font = [self editorFontForText:text];
+    NSPoint origin = [self viewPointForWorldPoint:text ? text.origin : self.editOrigin];
+    CGFloat lineHeight = ceil(editor.font.ascender - editor.font.descender + editor.font.leading);
+    if (text && text.widthIsFixed) {
+        [editor setFrame:NSMakeRect(origin.x, origin.y, text.boxSize.width * self.scale, MAX(lineHeight, text.boxSize.height * self.scale))];
+    } else {
+        [editor setFrameOrigin:origin];
+        [editor sizeToFit];
+        NSRect frame = editor.frame;
+        frame.size.width = MAX(frame.size.width, lineHeight);
+        frame.size.height = MAX(frame.size.height, lineHeight);
+        [editor setFrame:frame];
+    }
+}
+
+- (void)textDidChange:(NSNotification *)notification {
+    [self placeEditor];
+}
+
+- (BOOL)textView:(NSTextView *)textView doCommandBySelector:(SEL)selector {
+    if (selector == @selector(cancelOperation:)) {
+        [self endTextEditing];
+        return YES;
+    }
+    return NO;
+}
+
+- (void)textDidEndEditing:(NSNotification *)notification {
+    [self endTextEditing];
+}
+
+- (void)endTextEditing {
+    NSTextView *editor = self.editor;
+    if (!editor || self.committingText) {
+        return;
+    }
+    self.committingText = YES;
+    NSString *typed = [editor.string copy] ?: @"";
+    INKText *original = self.editedText;
+    NSPoint origin = self.editOrigin;
+    BOOL editorHadFocus = self.window.firstResponder == editor;
+    self.editor = nil;
+    self.editedText = nil;
+    editor.delegate = nil;
+    [editor removeFromSuperview];
+
+    BOOL blank = [[typed stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] length] == 0;
+    if (!original) {
+        if (!blank) {
+            INKText *label = [[INKText alloc] initWithText:typed font:self.font color:self.color origin:origin];
+            label.style = self.textStyle;
+            [self.inkLayer addItem:label actionName:@"Text"];
+        }
+    } else if (blank) {
+        [self.inkLayer removeItems:@[original] actionName:@"Delete Text"];
+    } else if (![typed isEqualToString:original.text]) {
+        INKText *edited = [original copy];
+        edited.text = typed;
+        [self.inkLayer replaceItem:original withItem:edited actionName:@"Edit Text"];
+    }
+    if (editorHadFocus && self.tool != INKToolNone) {
+        [self.window makeFirstResponder:self];
+    }
+    self.committingText = NO;
+    [self setNeedsDisplay:YES];
+}
+
+#pragma mark Drawing
+
+- (void)drawRect:(NSRect)dirtyRect {
+    CGFloat scale = self.scale;
+    NSRect worldDirty = [self worldRectForViewRect:dirtyRect];
+    CGFloat opacity = self.inkLayer.opacity;
+
+    [NSGraphicsContext saveGraphicsState];
+    NSAffineTransform *pan = [NSAffineTransform transform];
+    [pan translateXBy:-self.worldOffset.x * scale yBy:-self.worldOffset.y * scale];
+    [pan concat];
+    for (id<INKItem> item in self.inkLayer.items) {
+        if (item == (id<INKItem>)self.editedText || [self.pendingErase indexOfObjectIdenticalTo:item] != NSNotFound) {
+            continue;
+        }
+        BOOL moving = self.movingSelection && [self isSelected:item];
+        NSRect bounds = [item bounds];
+        if (moving) {
+            bounds = NSOffsetRect(bounds, self.moveDelta.x, self.moveDelta.y);
+        }
+        if (!NSIntersectsRect(bounds, worldDirty)) {
+            continue;
+        }
+        if (moving) {
+            [NSGraphicsContext saveGraphicsState];
+            NSAffineTransform *shift = [NSAffineTransform transform];
+            [shift translateXBy:self.moveDelta.x * scale yBy:self.moveDelta.y * scale];
+            [shift concat];
+            [item drawAtScale:scale opacity:opacity];
+            [NSGraphicsContext restoreGraphicsState];
+        } else {
+            [item drawAtScale:scale opacity:opacity];
+        }
+    }
+    [self.liveStroke drawAtScale:scale opacity:opacity];
+    [NSGraphicsContext restoreGraphicsState];
+
+    // Selection: a dashed outline round each selected item, in screen points.
+    if (self.selection.count > 0) {
+        for (id<INKItem> item in self.selection) {
+            NSRect bounds = [item bounds];
+            if (self.movingSelection) {
+                bounds = NSOffsetRect(bounds, self.moveDelta.x, self.moveDelta.y);
+            }
+            NSRect rect = NSInsetRect(NSIntegralRect([self viewRectForWorldRect:bounds]), -3.5, -3.5);
+            NSBezierPath *outline = [NSBezierPath bezierPathWithRect:rect];
+            CGFloat dash[2] = { 4.0, 3.0 };
+            [outline setLineWidth:1.0];
+            [[NSColor colorWithDeviceWhite:1.0 alpha:0.9] setStroke];
+            [outline stroke];
+            [outline setLineDash:dash count:2 phase:0.0];
+            [[NSColor colorWithDeviceRed:0.1 green:0.45 blue:0.95 alpha:1.0] setStroke];
+            [outline stroke];
+        }
+    }
+}
+
+@end

@@ -1,0 +1,72 @@
+/*
+ * InkKit - freehand ink and markup for AppKit and GNUstep canvases.
+ * Copyright (C) 2025-2026 Daniel Boyd
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
+ * 02110-1301 USA.
+ *
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ */
+#import <AppKit/AppKit.h>
+#import "INKItem.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// How a text label stands out from what's behind it. Values match ScreenshotTool's MarkupTextStyle.
+typedef NS_ENUM(NSInteger, INKTextStyle) {
+    INKTextStylePlain = 0,
+    /// A contrasting edge round the glyphs.
+    INKTextStyleOutline = 1,
+    /// A soft dark shadow below and to the right.
+    INKTextStyleShadow = 2,
+    /// A rounded box in the text colour behind contrasting glyphs.
+    INKTextStyleBackground = 3,
+};
+
+/// A text label in world coordinates: its top-left corner at origin, wrapping at boxSize.width when
+/// widthIsFixed, otherwise as wide as its longest line.
+@interface INKText : NSObject <INKItem>
+
+@property (nonatomic, copy) NSString *text;
+/// The font at scale 1 (world units).
+@property (nonatomic, strong) NSFont *font;
+@property (nonatomic, copy) NSColor *color;
+@property (nonatomic, assign) NSPoint origin;
+@property (nonatomic, assign) NSSize boxSize;
+@property (nonatomic, assign) BOOL widthIsFixed;
+@property (nonatomic, assign) INKTextStyle style;
+@property (nonatomic, assign) NSTextAlignment alignment;
+/// The laid-out text's size at scale 1.
+@property (nonatomic, assign, readonly) NSSize measuredSize;
+
+- (instancetype)initWithText:(NSString *)text font:(NSFont *)font color:(NSColor *)color origin:(NSPoint)origin;
+
+/// Sizes the box to the text: as wide as its longest line unless widthIsFixed, as tall as its lines.
+- (void)fitToText;
+/// The colour the glyphs are drawn in: the text colour, or a contrasting one on a Background label.
+- (NSColor *)glyphColor;
+/// How far the style draws outside the text, in world units.
+- (CGFloat)decorationOutset;
+/// The text's own area (narrower than a fixed-width box when the lines are short).
+- (NSRect)textBounds;
+- (CGFloat)lineHeight;
+/// The text, font and colour as attributes, at scale 1.
+- (NSAttributedString *)attributedString;
+
++ (nullable instancetype)textWithPlistRepresentation:(NSDictionary *)dictionary;
+
+@end
+
+NS_ASSUME_NONNULL_END

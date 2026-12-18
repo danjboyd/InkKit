@@ -186,20 +186,12 @@ static void TestLayerSavedForm(void) {
     INKLayer *layer = SampleLayer();
     NSDictionary *plist = [layer plistRepresentation];
     CHECK([plist[@"format"] isEqual:@"InkKit"] && [plist[@"version"] isEqual:@1], @"header %@", plist);
-    BOOL validPlist = [NSPropertyListSerialization propertyList:plist isValidForFormat:NSPropertyListXMLFormat_v1_0];
-    NSMutableArray *invalid = [NSMutableArray array];
-    if (!validPlist) {
-        // Say which item and key, so a platform difference is easy to find.
-        for (NSDictionary *item in plist[@"items"]) {
-            for (NSString *key in item) {
-                if (![NSPropertyListSerialization propertyList:@{ key: item[key] } isValidForFormat:NSPropertyListXMLFormat_v1_0]) {
-                    [invalid addObject:[NSString stringWithFormat:@"%@.%@ = %@ (%@)", item[@"kind"], key, item[key],
-                                                                  NSStringFromClass([item[key] class])]];
-                }
-            }
-        }
-    }
-    CHECK(validPlist, @"valid property list; invalid values: %@", invalid);
+    // Serialise rather than ask +propertyList:isValidForFormat:, which says no to everything on GNUstep.
+    NSError *plistError = nil;
+    NSData *xml = [NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListXMLFormat_v1_0 options:0 error:&plistError];
+    CHECK(xml != nil, @"writes as an XML property list: %@", plistError);
+    id reread = xml ? [NSPropertyListSerialization propertyListWithData:xml options:0 format:NULL error:&plistError] : nil;
+    CHECK([INKLayer layerWithPlistRepresentation:reread error:NULL].items.count == 3, @"reads back from XML: %@", plistError);
 
     NSError *error = nil;
     NSData *json = [NSJSONSerialization dataWithJSONObject:plist options:0 error:&error];
@@ -441,21 +433,29 @@ static void TestOverlayText(void) {
 }
 
 static NSBitmapImageRep *Render(NSView *view) {
-    // GNUstep can only cache a view that is in a window; a borderless one that is never shown.
+    // GNUstep can only draw a view that is in a window. A borderless one, far off screen: on
+    // GNUstep it is ordered in (its backend draws nothing for a window that never was), on macOS
+    // it never is.
     if (!view.window) {
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:view.frame
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSOffsetRect(view.frame, -20000.0, -20000.0)
                                                        styleMask:NSWindowStyleMaskBorderless
                                                          backing:NSBackingStoreBuffered
                                                            defer:NO];
         window.releasedWhenClosed = NO;
         [window.contentView addSubview:view];
+        [view setFrameOrigin:NSZeroPoint];
+#if defined(GNUSTEP)
+        [window orderBack:nil];
+#endif
         if (!gKeepAlive) {
             gKeepAlive = [[NSMutableArray alloc] init];
         }
         [gKeepAlive addObject:window];
     }
+    // Draw straight into the bitmap: no dependence on a cached window backing.
     NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
-    [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+    NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [view displayRectIgnoringOpacity:view.bounds inContext:context];
     return rep;
 }
 

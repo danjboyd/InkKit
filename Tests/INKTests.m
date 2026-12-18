@@ -186,7 +186,20 @@ static void TestLayerSavedForm(void) {
     INKLayer *layer = SampleLayer();
     NSDictionary *plist = [layer plistRepresentation];
     CHECK([plist[@"format"] isEqual:@"InkKit"] && [plist[@"version"] isEqual:@1], @"header %@", plist);
-    CHECK([NSPropertyListSerialization propertyList:plist isValidForFormat:NSPropertyListXMLFormat_v1_0], @"valid property list");
+    BOOL validPlist = [NSPropertyListSerialization propertyList:plist isValidForFormat:NSPropertyListXMLFormat_v1_0];
+    NSMutableArray *invalid = [NSMutableArray array];
+    if (!validPlist) {
+        // Say which item and key, so a platform difference is easy to find.
+        for (NSDictionary *item in plist[@"items"]) {
+            for (NSString *key in item) {
+                if (![NSPropertyListSerialization propertyList:@{ key: item[key] } isValidForFormat:NSPropertyListXMLFormat_v1_0]) {
+                    [invalid addObject:[NSString stringWithFormat:@"%@.%@ = %@ (%@)", item[@"kind"], key, item[key],
+                                                                  NSStringFromClass([item[key] class])]];
+                }
+            }
+        }
+    }
+    CHECK(validPlist, @"valid property list; invalid values: %@", invalid);
 
     NSError *error = nil;
     NSData *json = [NSJSONSerialization dataWithJSONObject:plist options:0 error:&error];
@@ -428,6 +441,19 @@ static void TestOverlayText(void) {
 }
 
 static NSBitmapImageRep *Render(NSView *view) {
+    // GNUstep can only cache a view that is in a window; a borderless one that is never shown.
+    if (!view.window) {
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:view.frame
+                                                       styleMask:NSWindowStyleMaskBorderless
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:NO];
+        window.releasedWhenClosed = NO;
+        [window.contentView addSubview:view];
+        if (!gKeepAlive) {
+            gKeepAlive = [[NSMutableArray alloc] init];
+        }
+        [gKeepAlive addObject:window];
+    }
     NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
     return rep;
@@ -475,23 +501,37 @@ static void TestPalette(void) {
     CHECK(tools.selectedSegment == 6, @"the palette follows the overlay (%ld)", (long)tools.selectedSegment);
 }
 
+/// Runs one test; an exception fails it and the run carries on (GNUstep would otherwise put up
+/// a modal panel and hang a headless run).
+static void RunTest(const char *name, void (*test)(void)) {
+    @try {
+        test();
+    } @catch (NSException *exception) {
+        gChecks++;
+        gFailures++;
+        fprintf(stderr, "FAIL %s: exception %s: %s\n", name, exception.name.UTF8String, exception.reason.UTF8String);
+    }
+}
+
+#define RUN(test) RunTest(#test, test)
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         [NSApplication sharedApplication];
-        TestColors();
-        TestStrokeRoundTrip();
-        TestStrokeRejectsBadInput();
-        TestStrokeHitTesting();
-        TestText();
-        TestLayerSavedForm();
-        TestLayerUndo();
-        TestOverlayCamera();
-        TestOverlayPassThrough();
-        TestOverlayDrawing();
-        TestOverlayEraseSelectMove();
-        TestOverlayText();
-        TestOverlayRendering();
-        TestPalette();
+        RUN(TestColors);
+        RUN(TestStrokeRoundTrip);
+        RUN(TestStrokeRejectsBadInput);
+        RUN(TestStrokeHitTesting);
+        RUN(TestText);
+        RUN(TestLayerSavedForm);
+        RUN(TestLayerUndo);
+        RUN(TestOverlayCamera);
+        RUN(TestOverlayPassThrough);
+        RUN(TestOverlayDrawing);
+        RUN(TestOverlayEraseSelectMove);
+        RUN(TestOverlayText);
+        RUN(TestOverlayRendering);
+        RUN(TestPalette);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }
     return gFailures == 0 ? 0 : 1;

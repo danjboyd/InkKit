@@ -19,7 +19,7 @@ ADDITIONAL_OBJCFLAGS += -fobjc-arc -Wall -Wno-unused-parameter
 
 include $(GNUSTEP_MAKEFILES)/library.make
 
-.PHONY: check
-check: all
+# gnustep-make defines check:: itself, so ours must be a double-colon rule too.
+check:: all
 	$(MAKE) -C Tests
 	./Tests/obj/INKTests

@@ -437,6 +437,18 @@ static void TestOverlayText(void) {
 /// need a flipped context, not just a flipped transform.)
 static NSBitmapImageRep *Render(NSView *view) {
     NSRect bounds = view.bounds;
+#if defined(GNUSTEP)
+    // GNUstep's cairo backend copies a bitmap context back into its rep only on a flush, and that
+    // flush crashes without a display; an image's focus reads back directly.
+    NSImage *image = [[NSImage alloc] initWithSize:bounds.size];
+    [image lockFocusFlipped:view.isFlipped];
+    [[NSColor clearColor] set];
+    NSRectFillUsingOperation(bounds, NSCompositeCopy);
+    [view drawRect:bounds];
+    NSBitmapImageRep *focused = [[NSBitmapImageRep alloc] initWithFocusedViewRect:bounds];
+    [image unlockFocus];
+    return focused;
+#endif
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
                                                                     pixelsWide:(NSInteger)NSWidth(bounds)
                                                                     pixelsHigh:(NSInteger)NSHeight(bounds)

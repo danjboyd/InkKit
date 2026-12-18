@@ -463,7 +463,6 @@ static NSBitmapImageRep *Render(NSView *view) {
         [flip concat];
     }
     [view drawRect:bounds];
-    [context flushGraphics];
     [NSGraphicsContext restoreGraphicsState];
     return rep;
 }

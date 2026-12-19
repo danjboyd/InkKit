@@ -683,6 +683,66 @@ static void TestNudgeAndSelectAll(void) {
           NSStringFromRect([items[2] bounds]));
 }
 
+static void TestCopyPaste(void) {
+    INKOverlayView *overlay = MakeOverlay();
+#if defined(GNUSTEP)
+    overlay.usesPasteboard = NO; // a headless run may have no pasteboard server
+#else
+    overlay.pasteboard = [NSPasteboard pasteboardWithUniqueName];
+#endif
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    INKLayer *sample = SampleLayer();
+    for (id<INKItem> item in sample.items) {
+        Grouped(undo, ^{ [overlay.inkLayer addItem:[(NSObject *)item copy] actionName:nil]; });
+    }
+    [undo removeAllActions];
+    NSArray *items = overlay.inkLayer.items;
+    [overlay setWorldOffset:NSZeroPoint scale:2.0];
+    overlay.tool = INKToolSelect;
+    [overlay selectItems:@[items[0], items[2]]];
+
+    [overlay keyDown:Key('c', NSEventModifierFlagCommand)];
+#if !defined(GNUSTEP)
+    NSArray *onBoard = [overlay.pasteboard propertyListForType:INKPasteboardType];
+    CHECK(onBoard.count == 2 && [onBoard[1][@"kind"] isEqual:@"text"], @"copy puts the plist form on the pasteboard %@", onBoard);
+#endif
+    Grouped(undo, ^{ [overlay keyDown:Key('v', NSEventModifierFlagCommand)]; });
+    CHECK(overlay.inkLayer.items.count == 5, @"paste adds two (%lu)", (unsigned long)overlay.inkLayer.items.count);
+    NSArray *pasted = overlay.selectedItems;
+    CHECK(pasted.count == 2 && pasted[0] != items[0] && overlay.inkLayer.items[3] == pasted[0], @"the copies go on top, selected");
+    // 10 screen points at scale 2 is 5 world points.
+    CHECK(NSEqualRects([pasted[0] bounds], NSOffsetRect([items[0] bounds], 5, 5)), @"offset by 10 screen points %@",
+          NSStringFromRect([pasted[0] bounds]));
+    CHECK([((INKText *)pasted[1]).text isEqualToString:@"Note"], @"text pastes as text");
+    CHECK([undo.undoActionName isEqualToString:@"Paste"], @"named Paste (%@)", undo.undoActionName);
+    Grouped(undo, ^{ [overlay paste:nil]; });
+    CHECK(NSEqualRects([overlay.selectedItems[0] bounds], NSOffsetRect([items[0] bounds], 10, 10)), @"a second paste steps further");
+    [undo undo];
+    [undo undo];
+    CHECK(overlay.inkLayer.items.count == 3, @"each paste is one undo step");
+
+    [overlay selectItems:@[items[1]]];
+    Grouped(undo, ^{ [overlay keyDown:Key('x', NSEventModifierFlagControl)]; });
+    CHECK(overlay.inkLayer.items.count == 2 && overlay.selectedItems.count == 0, @"cut removes the selection");
+    CHECK([undo.undoActionName isEqualToString:@"Cut"], @"named Cut");
+    Grouped(undo, ^{ [overlay keyDown:Key('v', NSEventModifierFlagControl)]; });
+    CHECK(overlay.inkLayer.items.count == 3 && NSEqualRects([overlay.selectedItems[0] bounds], NSOffsetRect([items[1] bounds], 5, 5)),
+          @"and pastes back, offset");
+
+    overlay.tool = INKToolPen;
+    Grouped(undo, ^{ [overlay paste:nil]; });
+    CHECK(overlay.tool == INKToolSelect && overlay.selectedItems.count == 1, @"pasting from a drawing tool switches to select");
+
+    INKOverlayView *other = MakeOverlay();
+#if defined(GNUSTEP)
+    other.usesPasteboard = NO;
+#else
+    other.pasteboard = overlay.pasteboard;
+#endif
+    Grouped(other.inkLayer.undoManager, ^{ [other paste:nil]; });
+    CHECK(other.inkLayer.items.count == 1, @"another overlay (another table) pastes it too");
+}
+
 /// The view's own pixels: its -drawRect: into a cleared bitmap, flipped as the view is. No window
 /// and no ancestor background, so it reads the same on GNUstep and macOS. (Strokes only: text would
 /// need a flipped context, not just a flipped transform.)
@@ -817,6 +877,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestSelectAtHighZoom);
         RUN(TestScreenshotToolStrokeForm);
         RUN(TestNudgeAndSelectAll);
+        RUN(TestCopyPaste);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }
     return gFailures == 0 ? 0 : 1;

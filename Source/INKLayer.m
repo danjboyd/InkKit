@@ -192,6 +192,21 @@ static NSString * const INKErrorDomain = @"InkKit";
     [self setActionName:actionName];
 }
 
+- (void)addItems:(NSArray<id<INKItem>> *)items actionName:(NSString *)actionName {
+    NSMutableArray *fresh = [[NSMutableArray alloc] init];
+    for (id<INKItem> item in items) {
+        if ([self.mutableItems indexOfObjectIdenticalTo:item] == NSNotFound && [fresh indexOfObjectIdenticalTo:item] == NSNotFound) {
+            [fresh addObject:item];
+        }
+    }
+    if (fresh.count == 0) {
+        return;
+    }
+    NSIndexSet *indexes = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(self.mutableItems.count, fresh.count)];
+    [self insertItemsForUndo:@{ @"items": fresh, @"indexes": indexes }];
+    [self setActionName:actionName];
+}
+
 - (void)removeItems:(NSArray<id<INKItem>> *)items actionName:(NSString *)actionName {
     NSIndexSet *indexes = [self indexesOfItems:items];
     if (indexes.count == 0) {

@@ -66,6 +66,8 @@ INK_EXPORT const NSInteger INKLayerFormatVersion;
 
 // Undoable changes. actionName is the undo menu's ("Pen", "Erase"...).
 - (void)addItem:(id<INKItem>)item actionName:(nullable NSString *)actionName;
+/// Adds several items on top, as one undo step (a paste).
+- (void)addItems:(NSArray<id<INKItem>> *)items actionName:(nullable NSString *)actionName;
 - (void)removeItems:(NSArray<id<INKItem>> *)items actionName:(nullable NSString *)actionName;
 - (void)moveItems:(NSArray<id<INKItem>> *)items by:(NSPoint)delta actionName:(nullable NSString *)actionName;
 /// Puts replacement where item is (same place in the order).

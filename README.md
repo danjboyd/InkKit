@@ -48,7 +48,7 @@ NSDictionary *plist = [ink.inkLayer plistRepresentation];
   - **Scroll wheel, pinch and other mouse buttons** go on to its next responder (the canvas), so people can zoom and pan mid-drawing.
   - **Select tool:** only presses on ink are taken; presses elsewhere still reach the canvas.
   - **Esc** finishes any typing, clears the selection, drops back to `INKToolNone`, and hands first responder back to `returnResponder` (by default, the superview).
-  - **Select tool keys:** Delete removes the selection. Arrow keys nudge it 1 screen point, or 10 with Shift. Cmd+A or Ctrl+A selects everything, and `-selectAll:` does the same for an Edit menu.
+  - **Select tool keys:** Delete removes the selection. Arrow keys nudge it 1 screen point, or 10 with Shift. Cmd+A or Ctrl+A selects everything. Cmd/Ctrl+C, X and V copy, cut and paste the selection: the copy goes on top, 10 screen points down and right, as one undo step. `-selectAll:`, `-copy:`, `-cut:` and `-paste:` do the same for an Edit menu. Copied ink travels as `INKPasteboardType` (the items' plist forms), so it pastes from one table into another.
 
 **Undo.**
 - Every change made through `INKLayer` registers its inverse with the layer's `undoManager`.

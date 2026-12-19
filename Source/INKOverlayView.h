@@ -103,6 +103,21 @@ INK_EXPORT NSString * const INKOverlayToolDidChangeNotification;
 /// Nudges within half a second of each other are one undo step; the move shows at once and
 /// reaches the layer when the burst ends.
 - (void)nudgeSelectionByViewDelta:(NSPoint)delta;
+/// The pasteboard type for copied ink: an array of items' plist forms.
+INK_EXPORT NSString * const INKPasteboardType;
+
+/// Copy, cut and paste of the selection (Cmd/Ctrl+C, X, V with the select tool, or an Edit menu).
+/// Paste adds copies on top as one undo step, offset 10 screen points per repeated paste, and
+/// selects them. Copied ink also stays in the process, so paste works where the pasteboard
+/// server isn't running (headless GNUstep).
+- (IBAction)copy:(nullable id)sender;
+- (IBAction)cut:(nullable id)sender;
+- (IBAction)paste:(nullable id)sender;
+/// The pasteboard copy and paste use; the general pasteboard by default.
+@property (nonatomic, strong, null_resettable) NSPasteboard *pasteboard;
+/// NO keeps copied ink in the process only, never touching a pasteboard (headless tests). YES by default.
+@property (nonatomic, assign) BOOL usesPasteboard;
+
 /// Finishes a burst of nudges now. Any other press, key or tool change does this; call it
 /// before saving the layer.
 - (void)commitNudge;

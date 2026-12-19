@@ -25,6 +25,12 @@
 /// How near (in screen points) a press must be to an item to hit it.
 NSString * const INKOverlayToolDidChangeNotification = @"INKOverlayToolDidChangeNotification";
 
+NSString * const INKPasteboardType = @"com.github.danjboyd.InkKit.items";
+
+/// The last ink copied in this process, and how many times it has been pasted since.
+static NSArray *INKCopiedItems = nil;
+static NSInteger INKPasteCount = 0;
+
 static const CGFloat INKHitSlop = 5.0;
 /// Arrows and rectangles shorter than this on screen are dropped as stray clicks.
 static const CGFloat INKMinimumShapeLength = 3.0;
@@ -69,6 +75,7 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
         _textStyle = INKTextStylePlain;
         _selection = [[NSMutableArray alloc] init];
         _pendingErase = [[NSMutableArray alloc] init];
+        _usesPasteboard = YES;
         [self observeLayer:_inkLayer];
     }
     return self;
@@ -271,6 +278,108 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     [self setNeedsDisplay:YES];
 }
 
+#pragma mark Copy and paste
+
+- (NSPasteboard *)pasteboard {
+    if (!_pasteboard) {
+        _pasteboard = [NSPasteboard generalPasteboard];
+    }
+    return _pasteboard;
+}
+
+- (IBAction)copy:(id)sender {
+    [self commitNudge];
+    if (self.selection.count == 0) {
+        return;
+    }
+    NSMutableArray *plists = [[NSMutableArray alloc] init];
+    for (id<INKItem> item in self.inkLayer.items) { // layer order, so a paste keeps the stacking
+        if ([self isSelected:item]) {
+            [plists addObject:[item plistRepresentation]];
+        }
+    }
+    INKCopiedItems = [plists copy];
+    INKPasteCount = 0;
+    @try {
+        if (!self.usesPasteboard) {
+            return;
+        }
+        NSPasteboard *pasteboard = self.pasteboard;
+        [pasteboard declareTypes:@[INKPasteboardType] owner:nil];
+        [pasteboard setPropertyList:plists forType:INKPasteboardType];
+    } @catch (NSException *exception) {
+        // No pasteboard server: the in-process copy still pastes here.
+    }
+}
+
+- (IBAction)cut:(id)sender {
+    if (self.selection.count == 0) {
+        return;
+    }
+    [self copy:sender];
+    NSArray *items = [self.selection copy];
+    [self.selection removeAllObjects];
+    [self.inkLayer removeItems:items actionName:@"Cut"];
+    [self selectionDidChange];
+}
+
+- (IBAction)paste:(id)sender {
+    [self endTextEditing];
+    [self commitNudge];
+    NSArray *plists = nil;
+    @try {
+        id stored = self.usesPasteboard ? [self.pasteboard propertyListForType:INKPasteboardType] : nil;
+        if ([stored isKindOfClass:[NSArray class]]) {
+            plists = stored;
+        }
+    } @catch (NSException *exception) {
+        plists = nil;
+    }
+    if (!plists) {
+        plists = INKCopiedItems;
+    }
+    if (![plists isEqual:INKCopiedItems]) {
+        // Ink copied by another process (or another InkKit): start its offsets afresh.
+        INKCopiedItems = [plists copy];
+        INKPasteCount = 0;
+    }
+    NSMutableArray *items = [[NSMutableArray alloc] init];
+    for (id plist in plists) {
+        id<INKItem> item = [plist isKindOfClass:[NSDictionary class]] ? [INKLayer itemWithPlistRepresentation:plist] : nil;
+        if (item) {
+            [items addObject:item];
+        }
+    }
+    if (items.count == 0) {
+        return;
+    }
+    INKPasteCount++;
+    CGFloat offset = 10.0 * INKPasteCount / self.scale;
+    for (id<INKItem> item in items) {
+        [item translateBy:NSMakePoint(offset, offset)];
+    }
+    [self.inkLayer addItems:items actionName:@"Paste"];
+    if (self.tool != INKToolSelect) {
+        self.tool = INKToolSelect;
+    }
+    [self selectItems:items];
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    SEL action = item.action;
+    if (action == @selector(copy:) || action == @selector(cut:)) {
+        return self.selection.count > 0;
+    }
+    if (action == @selector(paste:)) {
+        return INKCopiedItems.count > 0 ||
+               (self.usesPasteboard && [self.pasteboard availableTypeFromArray:@[INKPasteboardType]] != nil);
+    }
+    if (action == @selector(selectAll:)) {
+        return self.inkLayer.items.count > 0;
+    }
+    return YES;
+}
+
 - (BOOL)isSelected:(id<INKItem>)item {
     return [self.selection indexOfObjectIdenticalTo:item] != NSNotFound;
 }
@@ -346,9 +455,14 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
         return;
     }
     if (self.tool == INKToolSelect) {
-        if ((key == 'a' || key == 'A') && (flags & (NSEventModifierFlagCommand | NSEventModifierFlagControl))) {
-            [self selectAll:nil];
-            return;
+        if (flags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) {
+            switch (key) {
+                case 'a': case 'A': [self selectAll:nil]; return;
+                case 'c': case 'C': [self copy:nil]; return;
+                case 'x': case 'X': [self cut:nil]; return;
+                case 'v': case 'V': [self paste:nil]; return;
+                default: break;
+            }
         }
         if (self.selection.count > 0) {
             CGFloat step = (flags & NSEventModifierFlagShift) ? 10.0 : 1.0;

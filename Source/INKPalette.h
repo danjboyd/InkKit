@@ -29,6 +29,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// here is the overlay's public API.
 @interface INKPalette : NSView
 
+/// The overlay the controls drive.
 @property (nonatomic, weak, nullable) INKOverlayView *overlay;
 
 /// The tools offered, in order (NSNumbers of INKTool). Default: select, pen, highlighter, arrow,
@@ -43,6 +44,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Updates the controls from the overlay (done automatically when the overlay's tool changes).
 - (void)refresh;
 
+/// The name shown for a tool ("Pen", "Select"...).
 + (NSString *)titleForTool:(INKTool)tool;
 
 @end

@@ -39,26 +39,35 @@ typedef NS_ENUM(NSInteger, INKTextStyle) {
 /// widthIsFixed, otherwise as wide as its longest line.
 @interface INKText : NSObject <INKItem>
 
+/// What the label says; newlines break lines.
 @property (nonatomic, copy) NSString *text;
 /// The font at scale 1 (world units).
 @property (nonatomic, strong) NSFont *font;
+/// The text colour, or the box colour on a Background label.
 @property (nonatomic, copy) NSColor *color;
+/// The box's top-left corner (world, y down).
 @property (nonatomic, assign) NSPoint origin;
+/// The box (world units). -fitToText sets it from the text unless widthIsFixed, when only its height follows.
 @property (nonatomic, assign) NSSize boxSize;
+/// YES: the box keeps its width and the lines wrap inside it. NO (the default): it grows with the text.
 @property (nonatomic, assign) BOOL widthIsFixed;
 /// For a label whose width follows its text: the widest it grows before its lines wrap (world
 /// units); 0, the default, means no limit. A host keeps labels inside its canvas this way, as
 /// ScreenshotTool does, and a ScreenshotTool label that was wrapped there reads back with it set.
 @property (nonatomic, assign) CGFloat maxWidth;
+/// Plain, outline, shadow or background.
 @property (nonatomic, assign) INKTextStyle style;
+/// Left, centre or right within the box.
 @property (nonatomic, assign) NSTextAlignment alignment;
 /// A callout pointer from the label to pointerTarget (world). On a Background label it's a tail in
 /// the box colour; otherwise a line with an arrowhead. Same as ScreenshotTool's (#33).
 @property (nonatomic, assign) BOOL hasPointer;
+/// Where the pointer aims (world). Kept while the pointer is off, so turning it back on restores it.
 @property (nonatomic, assign) NSPoint pointerTarget;
 /// The laid-out text's size at scale 1.
 @property (nonatomic, assign, readonly) NSSize measuredSize;
 
+/// A plain, left-aligned label sized to its text.
 - (instancetype)initWithText:(NSString *)text font:(NSFont *)font color:(NSColor *)color origin:(NSPoint)origin;
 
 /// Sizes the box to the text: as wide as its longest line unless widthIsFixed, as tall as its lines.
@@ -73,12 +82,14 @@ typedef NS_ENUM(NSInteger, INKTextStyle) {
 - (NSPoint)pointerAnchor;
 /// The text's own area (narrower than a fixed-width box when the lines are short).
 - (NSRect)textBounds;
+/// One line's height in the label's font, at scale 1.
 - (CGFloat)lineHeight;
 /// Draws into an unflipped context unflippedHeight tall (see INKItem); 0 draws flipped, as -drawAtScale:opacity:.
 - (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity unflippedHeight:(CGFloat)unflippedHeight;
 /// The text, font and colour as attributes, at scale 1.
 - (NSAttributedString *)attributedString;
 
+/// A label from its saved form (InkKit's, or ScreenshotTool's without a "kind"), or nil.
 + (nullable instancetype)textWithPlistRepresentation:(NSDictionary *)dictionary;
 
 @end

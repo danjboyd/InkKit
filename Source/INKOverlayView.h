@@ -51,6 +51,7 @@ INK_EXPORT NSString * const INKOverlayToolDidChangeNotification;
 @optional
 /// After the tool changes, including Esc dropping back to INKToolNone.
 - (void)inkOverlay:(INKOverlayView *)overlay didChangeTool:(INKTool)tool;
+/// After the selection changes: a click, a drag-select, select-all, delete, paste or Esc.
 - (void)inkOverlayDidChangeSelection:(INKOverlayView *)overlay;
 /// Typing has started in editor: on text, or on a new label when text is nil. A host's text bar can
 /// show here; while typing, setting the overlay's font, color, textStyle or textAlignment restyles
@@ -78,9 +79,12 @@ INK_EXPORT NSString * const INKOverlayToolDidChangeNotification;
 /// `returnResponder` (default: the superview).
 @interface INKOverlayView : NSView
 
+/// The ink shown and edited. Set it to switch tables; the selection clears.
 @property (nonatomic, strong) INKLayer *inkLayer;
+/// The active tool. INKToolNone (the default) passes every event through to the canvas.
 @property (nonatomic, assign) INKTool tool;
 @property (nonatomic, weak, nullable) id<INKOverlayViewDelegate> delegate;
+/// Who gets the keyboard back when Esc drops the tool (default: the superview).
 @property (nonatomic, weak, nullable) NSResponder *returnResponder;
 
 /// The camera: world point at the top-left corner, and points per world unit.
@@ -99,14 +103,18 @@ INK_EXPORT NSString * const INKOverlayToolDidChangeNotification;
 /// New labels' font, at scale 1 (world units). Setting it, color, textStyle or textAlignment while a
 /// label is being typed restyles that label too.
 @property (nonatomic, strong) NSFont *font;
+/// New labels' style: plain, outline, shadow or background.
 @property (nonatomic, assign) INKTextStyle textStyle;
 /// New labels' alignment. Left by default.
 @property (nonatomic, assign) NSTextAlignment textAlignment;
 /// Arrows and rectangles get a white edge (INKStroke.outlined). Off by default.
 @property (nonatomic, assign) BOOL outlinesShapes;
 
+/// The selected items, in the order they were selected.
 @property (nonatomic, copy, readonly) NSArray<id<INKItem>> *selectedItems;
+/// Replaces the selection (items not on the layer are ignored).
 - (void)selectItems:(NSArray<id<INKItem>> *)items;
+/// Removes the selected items as one undo step ("Delete"), as the Delete key does.
 - (void)deleteSelection;
 /// Selects every item (Cmd/Ctrl+A with the select tool, or an Edit menu's Select All).
 - (IBAction)selectAll:(nullable id)sender;
@@ -148,6 +156,7 @@ INK_EXPORT NSString * const INKPasteboardType;
 /// Finishes typing a label (as clicking away does).
 - (void)endTextEditing;
 
+/// Conversions through the camera: view = (world − worldOffset) × scale.
 - (NSPoint)worldPointForViewPoint:(NSPoint)point;
 - (NSPoint)viewPointForWorldPoint:(NSPoint)point;
 - (NSRect)viewRectForWorldRect:(NSRect)rect;

@@ -38,7 +38,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface INKStroke : NSObject <INKItem>
 
+/// Pen, highlighter, arrow or rectangle.
 @property (nonatomic, assign) INKStrokeType type;
+/// The ink colour; a highlighter draws it at 35% opacity.
 @property (nonatomic, copy) NSColor *color;
 /// In world units.
 @property (nonatomic, assign) CGFloat lineWidth;
@@ -51,7 +53,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)addPoint:(NSPoint)point;
 /// Arrows and rectangles: keeps the first point and moves the end here.
 - (void)setEndPoint:(NSPoint)point;
+/// Arrows and rectangles: sets both points.
 - (void)setStartPoint:(NSPoint)start endPoint:(NSPoint)end;
+/// The points, in world coordinates (NSValues of NSPoint).
 - (NSArray<NSValue *> *)points;
 /// Arrows and rectangles are shapes: two points, drawn as a shape rather than a path.
 - (BOOL)isShape;
@@ -60,6 +64,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Length of an arrow's head, from its tip back to its base.
 - (CGFloat)arrowHeadLength;
 
+/// A stroke from its saved form (InkKit's, or ScreenshotTool's without a "kind"), or nil.
 + (nullable instancetype)strokeWithPlistRepresentation:(NSDictionary *)dictionary;
 
 @end

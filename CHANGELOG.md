@@ -1,0 +1,39 @@
+# Changes
+
+Last updated: 2026-12-19.
+
+Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`.
+
+## Unreleased (main)
+
+- **ScreenshotTool projects without loss** (5a0089a):
+  - Numbered steps and redactions are no longer dropped. They read with a class registered for `screenshottool-stroke-<type>`, or are kept in place as `INKPreservedItem`.
+  - New `-[INKLayer screenshotToolProjectWithImageData:imageSize:]` writes a project back.
+  - Two fixture projects in `Tests/Fixtures` load and save back to the same entries.
+  - Run the tests from the repository root.
+- **ScreenshotTool's look** (fb093f2):
+  - Its arrows and rectangles read with their white outline.
+  - New `INKText.maxWidth` wraps a label that grows with its text; ScreenshotTool labels wrapped at the image's edge read with it set.
+  - Pixel tests cover the outline, the arrowhead and the highlighter's alpha.
+- **Behaviour change:** `+layerWithScreenshotToolProject:error:` now returns steps and redactions on the layer, as `INKPreservedItem`s or your registered class, where v0.2.0 left them out. Select-all skips preserved items.
+
+## v0.2.0 (2026-12-19, 08b3a53)
+
+Tested: macOS 214 checks; GNUstep 213 on Debian 13 and on Windows (MSYS2 CLANG64). The one macOS-only check uses the system pasteboard.
+
+- **Select tool:** arrow-key nudge (1 point, or 10 with Shift; one undo step per burst, `-commitNudge`), and Cmd/Ctrl+A select-all.
+- **Copy, cut and paste** of ink between overlays and tables (`INKPasteboardType`), plus `-[INKLayer addItems:actionName:]`.
+- **Callout pointers** on labels: `hasPointer` and `pointerTarget`, `-setPointer:forText:`, and a draggable tip handle.
+- **Your own item kinds:** the `INKItemReading` protocol and `+[INKLayer registerItemClass:forKind:]`.
+- **Export:** `-[INKLayer drawUnflippedWithHeight:scale:]`, with upright text.
+- **Text-editing hooks** for a host's own text bar: begin and end editing, `textEditor`, restyling while typing, `-restyleSelectedTexts:actionName:`, and `inkOverlay:constrainTextOrigin:size:`.
+- **Other API:** `-itemAtViewPoint:` is public, and ScreenshotTool's kind-less strokes, texts and project files read.
+- **Windows:** `INK_EXPORT` exports the functions and constants from the DLL; static builds define `INK_STATIC`.
+- **Fixes:**
+  - the overlay clips its drawing to its bounds;
+  - GNUstep: pattern colours no longer raise, Esc arrives as `-complete:` in the label editor, palette segment widths are correct on MSYS2, and the demo's events work;
+  - `InkDemo --snapshot` works on all three platforms.
+
+## v0.1.0 (2026-12-18, 5723562)
+
+First tagged version: strokes, labels, the layer with undo and saved form, the overlay with pen, highlighter, arrow, rectangle, text, eraser and select tools, and the palette. Tested on macOS and GNUstep (Debian 13), 109 checks each.

@@ -45,13 +45,18 @@ INK_EXPORT const NSInteger INKLayerFormatVersion;
 /// changing an item directly bypasses undo and the change notification.
 @interface INKLayer : NSObject <NSCopying>
 
+/// The items, bottom first.
 @property (nonatomic, copy, readonly) NSArray<id<INKItem>> *items;
+/// Where changes register their undo. Held weakly: the host owns it. nil means no undo.
 @property (nonatomic, weak, nullable) NSUndoManager *undoManager;
+/// Told after every change, including undo and redo (also posted as INKLayerDidChangeNotification).
 @property (nonatomic, weak, nullable) id<INKLayerDelegate> delegate;
 /// Multiplies every item's alpha when drawn (0–1). Not saved: it's the host's look, not the data.
 @property (nonatomic, assign) CGFloat opacity;
 
+/// An empty layer.
 - (instancetype)init;
+/// A layer holding items, bottom first. Not an undo step.
 - (instancetype)initWithItems:(NSArray<id<INKItem>> *)items;
 
 /// Draws every item whose bounds meet worldRect, into a flipped context where world point p is
@@ -69,15 +74,19 @@ INK_EXPORT const NSInteger INKLayerFormatVersion;
 - (NSRect)bounds;
 
 // Undoable changes. actionName is the undo menu's ("Pen", "Erase"...).
+/// Adds item on top.
 - (void)addItem:(id<INKItem>)item actionName:(nullable NSString *)actionName;
 /// Adds several items on top, as one undo step (a paste).
 - (void)addItems:(NSArray<id<INKItem>> *)items actionName:(nullable NSString *)actionName;
+/// Removes items; undo puts each back in its place in the order.
 - (void)removeItems:(NSArray<id<INKItem>> *)items actionName:(nullable NSString *)actionName;
+/// Moves items by delta (world) as one step: a drag, a nudge burst, or a crop of everything.
 - (void)moveItems:(NSArray<id<INKItem>> *)items by:(NSPoint)delta actionName:(nullable NSString *)actionName;
 /// Puts replacement where item is (same place in the order).
 - (void)replaceItem:(id<INKItem>)item withItem:(id<INKItem>)replacement actionName:(nullable NSString *)actionName;
 /// Moves items to the top of the order.
 - (void)bringItemsToFront:(NSArray<id<INKItem>> *)items actionName:(nullable NSString *)actionName;
+/// Clears the layer as one undo step.
 - (void)removeAllItemsWithActionName:(nullable NSString *)actionName;
 
 /// {"format": "InkKit", "version": 1, "items": [...]}: property-list types only (strings, numbers,
@@ -123,6 +132,7 @@ INK_EXPORT const NSInteger INKLayerFormatVersion;
 @property (nonatomic, copy, readonly) NSDictionary *entry;
 /// The project list it came from ("strokes" or "texts").
 @property (nonatomic, copy, readonly) NSString *listName;
+/// Keeps entry, from the project list listName ("strokes" or "texts").
 - (instancetype)initWithEntry:(NSDictionary *)entry listName:(NSString *)listName;
 @end
 

@@ -51,6 +51,7 @@ NSDictionary *plist = [ink.inkLayer plistRepresentation];
   - **Select tool keys:** Delete removes the selection. Arrow keys nudge it 1 screen point, or 10 with Shift. Cmd+A or Ctrl+A selects everything. Cmd/Ctrl+C, X and V copy, cut and paste the selection: the copy goes on top, 10 screen points down and right, as one undo step. `-selectAll:`, `-copy:`, `-cut:` and `-paste:` do the same for an Edit menu. Copied ink travels as `INKPasteboardType` (the items' plist forms), so it pastes from one table into another.
 
 **Labels.**
+- **Width:** a label grows with its text unless `widthIsFixed` is set. `maxWidth` caps that growth: past it, the lines wrap.
 - **Callout pointers:** `-setPointer:forText:` adds or removes a pointer from a label to a spot. With the select tool, drag the handle on its tip to aim it.
 - **Your own text bar:** the delegate hears `inkOverlay:didBeginEditingText:inEditor:` and `inkOverlayDidEndEditingText:`.
   - While a label is being typed, setting the overlay's `font`, `color`, `textStyle` or `textAlignment` restyles it.
@@ -80,7 +81,11 @@ NSDictionary *plist = [ink.inkLayer plistRepresentation];
 - **Alignment:** 0 left, 1 centre, 2 right.
 - **Reading:** a newer `version` is refused with an error. An item of a kind this version doesn't know is skipped, and the rest still load.
 - **Your own kinds:** a class conforming to `INKItemReading` (an `INKItem` with `+itemWithPlistRepresentation:`), registered with `+[INKLayer registerItemClass:forKind:]`, reads, saves, draws, selects, moves, erases and pastes like InkKit's own.
-- **ScreenshotTool's markup** also reads. Its `MarkupStroke` and `MarkupText` forms have no `kind`, and they read as items. `+layerWithScreenshotToolProject:error:` reads a whole project file's dictionary. Pens, highlighters, arrows, rectangles and texts come across. Steps, redactions and callout pointers are left out for now.
+- **ScreenshotTool projects** read and write without loss.
+  - `+layerWithScreenshotToolProject:error:` reads a project file's dictionary. `-screenshotToolProjectWithImageData:imageSize:` writes one back. The image stays the host's.
+  - ScreenshotTool's `MarkupStroke` and `MarkupText` forms have no `kind`; they also read one at a time through `+itemWithPlistRepresentation:`.
+  - Pens, highlighters, arrows, rectangles and labels, with their callout pointers, become InkKit items. They draw as ScreenshotTool draws them: arrows and rectangles get ScreenshotTool's white outline, and a label wrapped at the image's edge keeps its width as `maxWidth`.
+  - Numbered steps and redactions go to the class you register for kind `screenshottool-stroke-4` or `screenshottool-stroke-5`. If you haven't registered one, they're kept in place as `INKPreservedItem`s. These draw nothing and are never hit or selected, but they move with a crop and save back unchanged.
 
 ## On a Trellis canvas (Card Table)
 

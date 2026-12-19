@@ -16,6 +16,9 @@ libInkKit_HEADER_FILES = $(notdir $(wildcard Source/*.h))
 libInkKit_HEADER_FILES_INSTALL_DIR = InkKit
 libInkKit_LIBRARIES_DEPEND_UPON = $(GUI_LIBS) $(FND_LIBS) $(OBJC_LIBS)
 ADDITIONAL_OBJCFLAGS += -fobjc-arc -Wall -Wno-unused-parameter
+ifeq ($(shared),no)
+ADDITIONAL_CPPFLAGS += -DINK_STATIC
+endif
 
 include $(GNUSTEP_MAKEFILES)/library.make
 

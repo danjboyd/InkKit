@@ -20,6 +20,7 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later
  */
 #import <AppKit/AppKit.h>
+#import "INKExport.h"
 
 // AppKit renamed these in macOS 11; GNUstep has the older names.
 #if defined(GNUSTEP)
@@ -33,28 +34,28 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// "r,g,b,a" in device RGB, each 0–1 with six decimals. The form ScreenshotTool's project files use.
-FOUNDATION_EXPORT NSString *INKEncodeColor(NSColor * _Nullable color);
+INK_EXPORT NSString *INKEncodeColor(NSColor * _Nullable color);
 /// The reverse of INKEncodeColor; fallback (or black) for anything it can't read.
-FOUNDATION_EXPORT NSColor *INKDecodeColor(id _Nullable encoded, NSColor * _Nullable fallback);
+INK_EXPORT NSColor *INKDecodeColor(id _Nullable encoded, NSColor * _Nullable fallback);
 
 /// The same face at another size; the system font at that size if the face can't be found.
-FOUNDATION_EXPORT NSFont *INKFontWithSize(NSFont *font, CGFloat size);
+INK_EXPORT NSFont *INKFontWithSize(NSFont *font, CGFloat size);
 /// A font by its PostScript name, rebuilding macOS's hidden system faces (".SFNS-Bold"...).
-FOUNDATION_EXPORT NSFont * _Nullable INKFontNamed(NSString * _Nullable name, CGFloat size);
+INK_EXPORT NSFont * _Nullable INKFontNamed(NSString * _Nullable name, CGFloat size);
 
 /// Left 0, centre 1, right 2: stable codes for saved data (NSTextAlignment's values differ by platform).
-FOUNDATION_EXPORT NSInteger INKTextAlignmentCode(NSTextAlignment alignment);
-FOUNDATION_EXPORT NSTextAlignment INKTextAlignmentFromCode(NSInteger code);
+INK_EXPORT NSInteger INKTextAlignmentCode(NSTextAlignment alignment);
+INK_EXPORT NSTextAlignment INKTextAlignmentFromCode(NSInteger code);
 
 /// A point from a saved [x, y] pair, or fallback.
-FOUNDATION_EXPORT NSPoint INKPointFromPair(id _Nullable value, NSPoint fallback);
-FOUNDATION_EXPORT NSArray<NSNumber *> *INKPairFromPoint(NSPoint point);
+INK_EXPORT NSPoint INKPointFromPair(id _Nullable value, NSPoint fallback);
+INK_EXPORT NSArray<NSNumber *> *INKPairFromPoint(NSPoint point);
 
 /// The colour in device RGB, so -getRed:... is safe. Colours with no RGB form (patterns, some
 /// catalogue colours on GNUstep) come back as opaque black rather than raising.
-FOUNDATION_EXPORT NSColor *INKDeviceRGBColor(NSColor * _Nullable color);
+INK_EXPORT NSColor *INKDeviceRGBColor(NSColor * _Nullable color);
 
 /// The colour with its alpha multiplied by opacity (0–1).
-FOUNDATION_EXPORT NSColor *INKColorWithOpacity(NSColor *color, CGFloat opacity);
+INK_EXPORT NSColor *INKColorWithOpacity(NSColor *color, CGFloat opacity);
 
 NS_ASSUME_NONNULL_END

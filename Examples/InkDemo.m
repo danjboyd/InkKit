@@ -292,14 +292,19 @@
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
+#if !defined(GNUSTEP)
+        // GNUstep's NSApplication has no activationPolicy; its apps are always regular.
         app.activationPolicy = NSApplicationActivationPolicyRegular;
+#endif
         DemoController *controller = [[DemoController alloc] init];
         NSArray<NSString *> *arguments = [[NSProcessInfo processInfo] arguments];
         NSUInteger flag = [arguments indexOfObject:@"--snapshot"];
         if (flag != NSNotFound && flag + 1 < arguments.count) {
             controller.snapshotPath = arguments[flag + 1];
+#if !defined(GNUSTEP)
             // No Dock icon, no window on screen.
             app.activationPolicy = NSApplicationActivationPolicyProhibited;
+#endif
         }
         app.delegate = controller;
         [app run];

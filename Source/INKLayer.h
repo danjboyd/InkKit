@@ -27,10 +27,10 @@ NS_ASSUME_NONNULL_BEGIN
 @class INKLayer;
 
 /// Posted after any change to a layer's items (including undo and redo). The object is the layer.
-FOUNDATION_EXPORT NSString * const INKLayerDidChangeNotification;
+INK_EXPORT NSString * const INKLayerDidChangeNotification;
 
 /// The version written by -plistRepresentation. A layer reads this version and earlier.
-FOUNDATION_EXPORT const NSInteger INKLayerFormatVersion;
+INK_EXPORT const NSInteger INKLayerFormatVersion;
 
 @protocol INKLayerDelegate <NSObject>
 @optional

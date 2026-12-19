@@ -20,6 +20,7 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later
  */
 #import <AppKit/AppKit.h>
+#import "INKExport.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

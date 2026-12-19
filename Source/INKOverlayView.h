@@ -45,7 +45,7 @@ typedef NS_ENUM(NSInteger, INKTool) {
 @class INKOverlayView;
 
 /// Posted after the tool changes (object: the overlay), for palettes and other observers.
-FOUNDATION_EXPORT NSString * const INKOverlayToolDidChangeNotification;
+INK_EXPORT NSString * const INKOverlayToolDidChangeNotification;
 
 @protocol INKOverlayViewDelegate <NSObject>
 @optional

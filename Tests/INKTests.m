@@ -1436,13 +1436,21 @@ static void TestSpeedWithManyItems(void) {
     overlay.inkLayer = layer;
     [overlay setWorldOffset:NSMakePoint(1000, 800) scale:1.0];
 
-    NSBitmapImageRep *rep = [overlay bitmapImageRepForCachingDisplayInRect:overlay.bounds];
-    double full = Seconds(^{ [overlay cacheDisplayInRect:overlay.bounds toBitmapImageRep:rep]; });
+    // -drawRect: into an image's focus, as Render() does: no window, so it runs headless on
+    // GNUstep too (-cacheDisplayInRect: needs a window there).
+    NSImage *canvas = [[NSImage alloc] initWithSize:overlay.bounds.size];
+    [canvas lockFocus];
+    NSAffineTransform *flip = [NSAffineTransform transform];
+    [flip translateXBy:0.0 yBy:NSHeight(overlay.bounds)];
+    [flip scaleXBy:1.0 yBy:-1.0];
+    [flip concat];
+    double full = Seconds(^{ [overlay drawRect:overlay.bounds]; });
     double small = Seconds(^{
         for (NSInteger i = 0; i < 20; i++) {
-            [overlay cacheDisplayInRect:NSMakeRect(500, 300, 40, 40) toBitmapImageRep:rep];
+            [overlay drawRect:NSMakeRect(500, 300, 40, 40)];
         }
     });
+    [canvas unlockFocus];
     __block NSUInteger hits = 0;
     double hitTests = Seconds(^{
         for (NSInteger i = 0; i < 1000; i++) {

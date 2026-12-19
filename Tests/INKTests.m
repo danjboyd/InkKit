@@ -1269,7 +1269,6 @@ static void TestAccessibility(void) {
                                             origin:NSMakePoint(100, 20)];
     label.hasPointer = YES;
     label.pointerTarget = NSMakePoint(80, 80);
-    INKPreservedItem *kept = [[INKPreservedItem alloc] initWithEntry:@{ @"type": @5, @"points": @[@[@0, @0], @[@5, @5]] } listName:@"strokes"];
     CHECK([[INKOverlayView descriptionForItem:arrow] isEqualToString:@"Arrow"] &&
               [[INKOverlayView descriptionForItem:highlight] isEqualToString:@"Highlight"],
           @"strokes describe themselves");
@@ -1278,6 +1277,7 @@ static void TestAccessibility(void) {
     CHECK([[INKOverlayView descriptionForItem:(id<INKItem>)[[TestStep alloc] init]] isEqualToString:@"Drawing"],
           @"an item without a description is a drawing");
 #if !GNUSTEP
+    INKPreservedItem *kept = [[INKPreservedItem alloc] initWithEntry:@{ @"type": @5, @"points": @[@[@0, @0], @[@5, @5]] } listName:@"strokes"];
     INKOverlayView *overlay = [[INKOverlayView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
     overlay.inkLayer = [[INKLayer alloc] initWithItems:@[arrow, kept, highlight, label]];
     [overlay setWorldOffset:NSMakePoint(5, 5) scale:2.0];
@@ -1408,13 +1408,20 @@ static double Seconds(void (^block)(void)) {
     return -[start timeIntervalSinceNow];
 }
 
+/// The speed test's own seeded generator (0–1), the same on every platform: mingw has no drand48.
+static uint64_t INKTestRandomState = 7;
+static double TestRandom(void) {
+    INKTestRandomState = INKTestRandomState * 6364136223846793005ULL + 1442695040888963407ULL;
+    return (double)(INKTestRandomState >> 11) / (double)(1ULL << 53);
+}
+
 static void TestSpeedWithManyItems(void) {
     // 5,000 pen strokes of 40 points and 500 labels across a 4000 × 3000 table.
     NSMutableArray *items = [[NSMutableArray alloc] init];
-    srand48(7);
+    INKTestRandomState = 7;
     for (NSInteger i = 0; i < 5000; i++) {
         INKStroke *stroke = [[INKStroke alloc] initWithType:(INKStrokeType)(i % 4) color:Red() lineWidth:3.0];
-        NSPoint p = NSMakePoint(drand48() * 3900, drand48() * 2900);
+        NSPoint p = NSMakePoint(TestRandom() * 3900, TestRandom() * 2900);
         if ([stroke isShape]) {
             [stroke setStartPoint:p endPoint:NSMakePoint(p.x + 60, p.y + 40)];
         } else {
@@ -1427,7 +1434,7 @@ static void TestSpeedWithManyItems(void) {
     for (NSInteger i = 0; i < 500; i++) {
         INKText *label = [[INKText alloc] initWithText:[NSString stringWithFormat:@"Card note %ld", (long)i]
                                                   font:[NSFont systemFontOfSize:16.0] color:[NSColor blackColor]
-                                                origin:NSMakePoint(drand48() * 3800, drand48() * 2900)];
+                                                origin:NSMakePoint(TestRandom() * 3800, TestRandom() * 2900)];
         label.style = (INKTextStyle)(i % 4);
         [items addObject:label];
     }
@@ -1454,14 +1461,14 @@ static void TestSpeedWithManyItems(void) {
     __block NSUInteger hits = 0;
     double hitTests = Seconds(^{
         for (NSInteger i = 0; i < 1000; i++) {
-            if ([layer itemAtPoint:NSMakePoint(drand48() * 4000, drand48() * 3000) tolerance:4.0]) {
+            if ([layer itemAtPoint:NSMakePoint(TestRandom() * 4000, TestRandom() * 3000) tolerance:4.0]) {
                 hits++;
             }
         }
     });
     double marquee = Seconds(^{
         for (NSInteger i = 0; i < 100; i++) {
-            (void)[layer itemsInRect:NSMakeRect(drand48() * 3500, drand48() * 2500, 400, 300)];
+            (void)[layer itemsInRect:NSMakeRect(TestRandom() * 3500, TestRandom() * 2500, 400, 300)];
         }
     });
     double saved = Seconds(^{ (void)[INKLayer layerWithPlistRepresentation:[layer plistRepresentation] error:NULL]; });

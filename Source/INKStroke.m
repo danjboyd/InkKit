@@ -40,6 +40,9 @@ static const CGFloat INKHighlighterAlpha = 0.35;
 
 @interface INKStroke ()
 @property (nonatomic, strong) NSMutableArray<NSValue *> *mutablePoints;
+/// The points' extent, kept up to date as points arrive, so bounds and hit tests don't walk every
+/// point (a busy table has thousands of strokes).
+@property (nonatomic, assign) NSRect pointExtent;
 @end
 
 @implementation INKStroke
@@ -63,6 +66,32 @@ static const CGFloat INKHighlighterAlpha = 0.35;
     _lineWidth = MAX(0.5, lineWidth);
 }
 
+- (void)setMutablePoints:(NSMutableArray<NSValue *> *)points {
+    _mutablePoints = points;
+    NSRect extent = NSZeroRect;
+    BOOL first = YES;
+    for (NSValue *value in points) {
+        extent = [self extent:extent including:value.pointValue first:first];
+        first = NO;
+    }
+    _pointExtent = extent;
+}
+
+- (NSRect)extent:(NSRect)extent including:(NSPoint)p first:(BOOL)first {
+    if (first) {
+        return NSMakeRect(p.x, p.y, 0.0, 0.0);
+    }
+    CGFloat minX = MIN(NSMinX(extent), p.x), minY = MIN(NSMinY(extent), p.y);
+    CGFloat maxX = MAX(NSMaxX(extent), p.x), maxY = MAX(NSMaxY(extent), p.y);
+    return NSMakeRect(minX, minY, maxX - minX, maxY - minY);
+}
+
+- (void)appendPoint:(NSPoint)point {
+    BOOL first = self.mutablePoints.count == 0;
+    [self.mutablePoints addObject:[NSValue valueWithPoint:point]];
+    _pointExtent = [self extent:_pointExtent including:point first:first];
+}
+
 - (NSArray<NSValue *> *)points {
     return [self.mutablePoints copy];
 }
@@ -72,13 +101,13 @@ static const CGFloat INKHighlighterAlpha = 0.35;
     if (last && INKSquare(last.pointValue.x - point.x) + INKSquare(last.pointValue.y - point.y) < 0.25) {
         return;
     }
-    [self.mutablePoints addObject:[NSValue valueWithPoint:point]];
+    [self appendPoint:point];
 }
 
 - (void)setEndPoint:(NSPoint)point {
     NSValue *start = self.mutablePoints.firstObject;
     if (!start) {
-        [self.mutablePoints addObject:[NSValue valueWithPoint:point]];
+        [self appendPoint:point];
         return;
     }
     self.mutablePoints = [[NSMutableArray alloc] initWithObjects:start, [NSValue valueWithPoint:point], nil];
@@ -258,6 +287,11 @@ static NSPoint INKMapPoint(NSPoint p, CGFloat scale, CGFloat unflippedHeight) {
         return NO;
     }
     CGFloat reach2 = INKSquare(MAX(tolerance, self.lineWidth * 0.5 + [self outlineWidth]));
+    // Nothing outside the bounds (which cover the head and outline) can be on the stroke.
+    CGFloat slack = MAX(tolerance, 0.0);
+    if (!NSPointInRect(point, NSInsetRect([self bounds], -slack, -slack))) {
+        return NO;
+    }
     if (self.type == INKStrokeTypeRectangle) {
         NSRect rect = [self shapeRect];
         NSPoint corners[4] = { NSMakePoint(NSMinX(rect), NSMinY(rect)), NSMakePoint(NSMaxX(rect), NSMinY(rect)),
@@ -291,15 +325,8 @@ static NSPoint INKMapPoint(NSPoint p, CGFloat scale, CGFloat unflippedHeight) {
     if (self.mutablePoints.count == 0) {
         return NSZeroRect;
     }
-    NSPoint first = self.mutablePoints.firstObject.pointValue;
-    CGFloat minX = first.x, maxX = first.x, minY = first.y, maxY = first.y;
-    for (NSValue *value in self.mutablePoints) {
-        NSPoint p = value.pointValue;
-        minX = MIN(minX, p.x);
-        maxX = MAX(maxX, p.x);
-        minY = MIN(minY, p.y);
-        maxY = MAX(maxY, p.y);
-    }
+    NSRect extent = self.pointExtent;
+    CGFloat minX = NSMinX(extent), maxX = NSMaxX(extent), minY = NSMinY(extent), maxY = NSMaxY(extent);
     CGFloat inset = MAX(self.lineWidth, 1.0) * 0.5 + [self outlineWidth];
     if (self.type == INKStrokeTypeArrow) {
         inset = MAX(inset, [self arrowHeadLength] * 0.5 + 1.0 + [self outlineWidth]); // the head's wings

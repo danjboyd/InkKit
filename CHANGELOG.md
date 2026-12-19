@@ -20,6 +20,7 @@ Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Befo
 - **Undo names:** the new delegate method `inkOverlay:actionNameForChange:items:` lets a host name every undo step the overlay makes, so ScreenshotTool can keep "Draw Stroke", "Erase Stroke" and "Insert Text". Return nil to keep InkKit's name.
 - **Example:** `Examples/INKStepItem`, ScreenshotTool's numbered step as a custom item kind. ScreenshotTool's step tool will start from this prototype after its switch-over; InkDemo registers it.
 - **Export:** strokes map their points into an unflipped context, as ScreenshotTool's export does, instead of drawing through a flip transform.
+- **Speed:** strokes keep their points' extent as points arrive, and a hit test outside a stroke's bounds returns at once. Measured with 5,000 strokes and 500 labels on macOS, per 1,000 hit tests: 4.2 s before, 0.22 s after. Per 100 drag-selects: 200 ms before, 24 ms after. A speed test guards it with generous budgets.
 - **Behaviour change:** `+layerWithScreenshotToolProject:error:` now returns steps and redactions on the layer, as `INKPreservedItem`s or your registered class, where v0.2.0 left them out. Select-all skips preserved items.
 
 ## v0.2.0 (2026-12-19, 08b3a53)

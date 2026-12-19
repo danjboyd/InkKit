@@ -1402,6 +1402,72 @@ static void TestStepItemExample(void) {
     [INKLayer registerItemClass:nil forKind:INKStepItemKind];
 }
 
+static double Seconds(void (^block)(void)) {
+    NSDate *start = [NSDate date];
+    block();
+    return -[start timeIntervalSinceNow];
+}
+
+static void TestSpeedWithManyItems(void) {
+    // 5,000 pen strokes of 40 points and 500 labels across a 4000 × 3000 table.
+    NSMutableArray *items = [[NSMutableArray alloc] init];
+    srand48(7);
+    for (NSInteger i = 0; i < 5000; i++) {
+        INKStroke *stroke = [[INKStroke alloc] initWithType:(INKStrokeType)(i % 4) color:Red() lineWidth:3.0];
+        NSPoint p = NSMakePoint(drand48() * 3900, drand48() * 2900);
+        if ([stroke isShape]) {
+            [stroke setStartPoint:p endPoint:NSMakePoint(p.x + 60, p.y + 40)];
+        } else {
+            for (NSInteger k = 0; k < 40; k++) {
+                [stroke addPoint:NSMakePoint(p.x + k * 2.0, p.y + sin(k * 0.3) * 10.0)];
+            }
+        }
+        [items addObject:stroke];
+    }
+    for (NSInteger i = 0; i < 500; i++) {
+        INKText *label = [[INKText alloc] initWithText:[NSString stringWithFormat:@"Card note %ld", (long)i]
+                                                  font:[NSFont systemFontOfSize:16.0] color:[NSColor blackColor]
+                                                origin:NSMakePoint(drand48() * 3800, drand48() * 2900)];
+        label.style = (INKTextStyle)(i % 4);
+        [items addObject:label];
+    }
+    INKLayer *layer = [[INKLayer alloc] initWithItems:items];
+    INKOverlayView *overlay = [[INKOverlayView alloc] initWithFrame:NSMakeRect(0, 0, 1200, 800)];
+    overlay.inkLayer = layer;
+    [overlay setWorldOffset:NSMakePoint(1000, 800) scale:1.0];
+
+    NSBitmapImageRep *rep = [overlay bitmapImageRepForCachingDisplayInRect:overlay.bounds];
+    double full = Seconds(^{ [overlay cacheDisplayInRect:overlay.bounds toBitmapImageRep:rep]; });
+    double small = Seconds(^{
+        for (NSInteger i = 0; i < 20; i++) {
+            [overlay cacheDisplayInRect:NSMakeRect(500, 300, 40, 40) toBitmapImageRep:rep];
+        }
+    });
+    __block NSUInteger hits = 0;
+    double hitTests = Seconds(^{
+        for (NSInteger i = 0; i < 1000; i++) {
+            if ([layer itemAtPoint:NSMakePoint(drand48() * 4000, drand48() * 3000) tolerance:4.0]) {
+                hits++;
+            }
+        }
+    });
+    double marquee = Seconds(^{
+        for (NSInteger i = 0; i < 100; i++) {
+            (void)[layer itemsInRect:NSMakeRect(drand48() * 3500, drand48() * 2500, 400, 300)];
+        }
+    });
+    double saved = Seconds(^{ (void)[INKLayer layerWithPlistRepresentation:[layer plistRepresentation] error:NULL]; });
+    NSLog(@"speed, 5,500 items: one view of 1200x800 %.0f ms; 20 small redraws %.0f ms; 1,000 hit tests %.0f ms (%lu hits); "
+          @"100 drag-selects %.0f ms; save and load %.0f ms",
+          full * 1000, small * 1000, hitTests * 1000, (unsigned long)hits, marquee * 1000, saved * 1000);
+    // Generous budgets, for slow CI machines and GNUstep: these catch an accidental O(n²), not a few percent.
+    CHECK(full < 1.0, @"a full view of a busy table draws in under a second (%.3f s)", full);
+    CHECK(small / 20 < full * 0.5 + 0.01, @"a small redraw costs much less than a full one (%.4f vs %.3f s)", small / 20, full);
+    CHECK(hitTests < 1.0, @"1,000 hit tests in under a second (%.3f s)", hitTests);
+    CHECK(marquee < 0.5, @"100 drag-selects in under half a second (%.3f s)", marquee);
+    CHECK(saved < 3.0, @"saving and loading 5,500 items in under three seconds (%.3f s)", saved);
+}
+
 @interface TextHost : NSObject <INKOverlayViewDelegate>
 @property (nonatomic, assign) NSInteger began, ended;
 @property (nonatomic, strong) NSTextView *editor;
@@ -1562,6 +1628,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestAccessibility);
         RUN(TestHostActionNames);
         RUN(TestStepItemExample);
+        RUN(TestSpeedWithManyItems);
         RUN(TestTextEditingHooks);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }

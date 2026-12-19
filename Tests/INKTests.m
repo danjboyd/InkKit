@@ -842,6 +842,73 @@ static NSColor *PixelAt(NSBitmapImageRep *rep, NSView *view, NSPoint point) {
     return [rep colorAtX:(NSInteger)(point.x * sx) y:(NSInteger)(point.y * sy)];
 }
 
+static void TestCalloutPointers(void) {
+    INKText *label = [[INKText alloc] initWithText:@"Here" font:[NSFont systemFontOfSize:16.0] color:Red() origin:NSMakePoint(100, 100)];
+    CHECK(![label plistRepresentation][@"hasPointer"], @"no pointer keys on a plain label (saves as 0.1 did)");
+    label.hasPointer = YES;
+    label.pointerTarget = NSMakePoint(100, 300);
+    NSRect box = [label decoratedTextBounds];
+    NSPoint anchor = [label pointerAnchor];
+    CHECK(Near(anchor.y, NSMaxY(box)), @"the pointer leaves the edge facing its target %@", NSStringFromPoint(anchor));
+    CHECK(NSPointInRect(NSMakePoint(100, 299), [label bounds]), @"bounds reach the target");
+    CHECK([label containsPoint:NSMakePoint(anchor.x + 1, 200) tolerance:1.0], @"the pointer's line hits");
+    CHECK(![label containsPoint:NSMakePoint(anchor.x + 80, 200) tolerance:1.0], @"empty space beside it doesn't");
+    NSDictionary *plist = [label plistRepresentation];
+    INKText *back = [INKText textWithPlistRepresentation:plist];
+    CHECK(back.hasPointer && NSEqualPoints(back.pointerTarget, NSMakePoint(100, 300)), @"the pointer saves and reads back %@", plist);
+    INKText *copy = [label copy];
+    CHECK(copy.hasPointer && NSEqualPoints(copy.pointerTarget, label.pointerTarget), @"copies keep it");
+    [copy translateBy:NSMakePoint(10, -5)];
+    CHECK(NSEqualPoints(copy.pointerTarget, NSMakePoint(110, 295)), @"and it moves with its label");
+
+    // Drawn: a pixel on the line between the label and the target.
+    INKOverlayView *overlay = MakeOverlay();
+    INKText *plain = [[INKText alloc] initWithText:@"x" font:[NSFont systemFontOfSize:12.0] color:Red() origin:NSMakePoint(20, 20)];
+    plain.hasPointer = YES;
+    plain.pointerTarget = NSMakePoint(300, 20 + [plain decoratedTextBounds].size.height * 0.5);
+    Grouped(overlay.inkLayer.undoManager, ^{ [overlay.inkLayer addItem:plain actionName:nil]; });
+    NSBitmapImageRep *rep = Render(overlay);
+    NSPoint mid = NSMakePoint(160, plain.pointerTarget.y);
+    NSColor *pixel = [PixelAt(rep, overlay, mid) colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
+    CHECK(pixel.alphaComponent > 0.8 && pixel.redComponent > 0.8, @"the pointer draws: %@", pixel);
+}
+
+static void TestOverlayPointers(void) {
+    NSView *canvas = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    INKOverlayView *overlay = MakeOverlay();
+    [canvas addSubview:overlay];
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    INKText *label = [[INKText alloc] initWithText:@"Look" font:[NSFont systemFontOfSize:16.0] color:Red() origin:NSMakePoint(150, 40)];
+    Grouped(undo, ^{ [overlay.inkLayer addItem:label actionName:nil]; });
+    [undo removeAllActions];
+    overlay.tool = INKToolSelect;
+    [overlay selectItems:@[label]];
+    Grouped(undo, ^{ [overlay setPointer:YES forText:label]; });
+    INKText *pointed = (INKText *)overlay.inkLayer.items.firstObject;
+    CHECK(pointed != label && pointed.hasPointer && overlay.selectedItems.firstObject == pointed, @"a pointer is added, selection kept");
+    CHECK(!NSPointInRect(pointed.pointerTarget, [pointed decoratedTextBounds]) &&
+              NSPointInRect(pointed.pointerTarget, NSMakeRect(0, 0, 400, 300)),
+          @"aimed outside the label, where it can be seen %@", NSStringFromPoint(pointed.pointerTarget));
+    CHECK([undo.undoActionName isEqualToString:@"Add Pointer"], @"named Add Pointer");
+
+    NSPoint tip = [overlay viewPointForWorldPoint:pointed.pointerTarget];
+    CHECK([overlay hitTest:[canvas convertPoint:tip fromView:overlay]] == overlay, @"its tip takes the press");
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(tip.x + 2, tip.y) clickCount:1 shift:NO];
+        [overlay dragToViewPoint:NSMakePoint(300, 250)];
+        [overlay releaseAtViewPoint:NSMakePoint(320, 260)];
+    });
+    INKText *aimed = (INKText *)overlay.inkLayer.items.firstObject;
+    CHECK(NSEqualPoints(aimed.pointerTarget, NSMakePoint(320, 260)), @"dragging the tip aims it %@", NSStringFromPoint(aimed.pointerTarget));
+    CHECK(NSEqualPoints(aimed.origin, label.origin), @"and leaves the label where it was");
+    CHECK([undo.undoActionName isEqualToString:@"Move Pointer"] && overlay.selectedItems.firstObject == aimed, @"one undo step, still selected");
+    [undo undo];
+    CHECK(NSEqualPoints(((INKText *)overlay.inkLayer.items.firstObject).pointerTarget, pointed.pointerTarget), @"undo puts the tip back");
+    [undo undo];
+    CHECK(!((INKText *)overlay.inkLayer.items.firstObject).hasPointer, @"and then removes the pointer");
+    CHECK([overlay itemAtViewPoint:NSMakePoint(160, 48)] == overlay.inkLayer.items.firstObject, @"-itemAtViewPoint: finds the label");
+}
+
 static void TestOverlayRendering(void) {
     INKOverlayView *overlay = MakeOverlay();
     INKStroke *stroke = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:6.0];
@@ -919,6 +986,8 @@ int main(int argc, const char *argv[]) {
         RUN(TestNudgeAndSelectAll);
         RUN(TestCopyPaste);
         RUN(TestScreenshotToolProject);
+        RUN(TestCalloutPointers);
+        RUN(TestOverlayPointers);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }
     return gFailures == 0 ? 0 : 1;

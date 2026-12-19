@@ -103,6 +103,12 @@ INK_EXPORT NSString * const INKOverlayToolDidChangeNotification;
 /// Nudges within half a second of each other are one undo step; the move shows at once and
 /// reaches the layer when the burst ends.
 - (void)nudgeSelectionByViewDelta:(NSPoint)delta;
+/// Adds or removes a label's callout pointer, as one undo step. A new pointer aims below and left
+/// of the label, kept where it can be seen; drag its tip with the select tool to aim it.
+- (void)setPointer:(BOOL)on forText:(INKText *)text;
+/// The topmost item under a view point (the editor's label excepted), or nil: for context menus.
+- (nullable id<INKItem>)itemAtViewPoint:(NSPoint)point;
+
 /// The pasteboard type for copied ink: an array of items' plist forms.
 INK_EXPORT NSString * const INKPasteboardType;
 

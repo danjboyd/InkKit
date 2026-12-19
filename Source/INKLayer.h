@@ -85,7 +85,7 @@ INK_EXPORT const NSInteger INKLayerFormatVersion;
 
 /// The ink of a ScreenshotTool project file's dictionary ({"format": "screenshottool-project",
 /// "version": 1, "strokes": [...], "texts": [...]}): pens, highlighters, arrows, rectangles and
-/// texts, texts on top. Steps, redactions and callout pointers aren't InkKit's and are left out;
+/// texts with their callout pointers, texts on top. Steps and redactions aren't InkKit's and are left out;
 /// the image is the host's. Errors as +layerWithPlistRepresentation:error:.
 + (nullable instancetype)layerWithScreenshotToolProject:(id)project error:(NSError **)error;
 

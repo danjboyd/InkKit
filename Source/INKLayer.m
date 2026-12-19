@@ -281,7 +281,7 @@ static NSError *INKError(NSInteger code, NSString *message);
         return [INKStroke strokeWithPlistRepresentation:dictionary];
     }
     if (!kind && [dictionary[@"text"] isKindOfClass:[NSString class]]) {
-        // ScreenshotTool's MarkupText form: the same keys, no kind. Callout pointers aren't read yet.
+        // ScreenshotTool's MarkupText form: the same keys, pointer included, no kind.
         return [INKText textWithPlistRepresentation:dictionary];
     }
     return nil;

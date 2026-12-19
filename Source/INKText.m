@@ -197,6 +197,89 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
     }
 }
 
+#pragma mark Pointer
+
+- (NSRect)decoratedTextBounds {
+    CGFloat outset = [self decorationOutset];
+    return NSInsetRect([self textBounds], -outset, -outset);
+}
+
+- (CGFloat)pointerLineWidth {
+    return MAX(2.0, round([self pointSize] * 0.08));
+}
+
+- (CGFloat)pointerHeadLength {
+    return MAX(10.0, [self pointerLineWidth] * 4.0);
+}
+
+- (NSPoint)pointerAnchor {
+    NSRect box = [self decoratedTextBounds];
+    NSPoint target = self.pointerTarget;
+    if (NSPointInRect(target, box)) {
+        return target;
+    }
+    NSPoint anchor = NSMakePoint(MAX(NSMinX(box), MIN(target.x, NSMaxX(box))), MAX(NSMinY(box), MIN(target.y, NSMaxY(box))));
+    // From inside the box, step to the edge facing the target.
+    CGFloat toLeft = fabs(anchor.x - NSMinX(box)), toRight = fabs(NSMaxX(box) - anchor.x);
+    CGFloat toTop = fabs(anchor.y - NSMinY(box)), toBottom = fabs(NSMaxY(box) - anchor.y);
+    if (target.y > NSMaxY(box) || target.y < NSMinY(box)) {
+        anchor.y = (target.y > NSMaxY(box)) ? NSMaxY(box) : NSMinY(box);
+    } else if (MIN(toLeft, toRight) <= MIN(toTop, toBottom)) {
+        anchor.x = (target.x > NSMaxX(box)) ? NSMaxX(box) : NSMinX(box);
+    }
+    return anchor;
+}
+
+/// The pointer, drawn under the label so a box covers the tail's base. World point p lands at p × scale.
+- (void)drawPointerAtScale:(CGFloat)scale opacity:(CGFloat)opacity {
+    NSPoint target = self.pointerTarget;
+    if (NSPointInRect(target, [self decoratedTextBounds])) {
+        return;
+    }
+    NSPoint anchor = [self pointerAnchor];
+    CGFloat dx = target.x - anchor.x, dy = target.y - anchor.y;
+    CGFloat length = hypot(dx, dy);
+    if (length < 1.0) {
+        return;
+    }
+    CGFloat ux = dx / length, uy = dy / length;
+    NSPoint (^at)(CGFloat, CGFloat) = ^NSPoint(CGFloat x, CGFloat y) {
+        return NSMakePoint(x * scale, y * scale);
+    };
+    NSColor *color = INKColorWithOpacity(self.color, opacity);
+    [color setFill];
+    [color setStroke];
+    if (self.style == INKTextStyleBackground) {
+        // A tail: wide where it meets the box, pointed at the target.
+        NSRect box = [self decoratedTextBounds];
+        CGFloat halfBase = MIN([self backgroundPadding] * 1.2, MIN(NSWidth(box), NSHeight(box)) * 0.3);
+        NSPoint base = NSMakePoint(anchor.x - ux * halfBase, anchor.y - uy * halfBase);
+        NSBezierPath *tail = [NSBezierPath bezierPath];
+        [tail moveToPoint:at(target.x, target.y)];
+        [tail lineToPoint:at(base.x - uy * halfBase, base.y + ux * halfBase)];
+        [tail lineToPoint:at(base.x + uy * halfBase, base.y - ux * halfBase)];
+        [tail closePath];
+        [tail fill];
+        return;
+    }
+    CGFloat head = MIN([self pointerHeadLength], length);
+    NSPoint headBase = NSMakePoint(target.x - ux * head, target.y - uy * head);
+    NSPoint shaftEnd = NSMakePoint(target.x - ux * head * 0.6, target.y - uy * head * 0.6);
+    NSBezierPath *line = [NSBezierPath bezierPath];
+    [line setLineWidth:[self pointerLineWidth] * scale];
+    [line setLineCapStyle:INKLineCapRound];
+    [line moveToPoint:at(anchor.x, anchor.y)];
+    [line lineToPoint:at(shaftEnd.x, shaftEnd.y)];
+    [line stroke];
+    CGFloat halfWidth = head * 0.5;
+    NSBezierPath *tip = [NSBezierPath bezierPath];
+    [tip moveToPoint:at(target.x, target.y)];
+    [tip lineToPoint:at(headBase.x - uy * halfWidth, headBase.y + ux * halfWidth)];
+    [tip lineToPoint:at(headBase.x + uy * halfWidth, headBase.y - ux * halfWidth)];
+    [tip closePath];
+    [tip fill];
+}
+
 - (NSColor *)contrastingColor {
     NSColor *color = INKDeviceRGBColor(self.color);
     CGFloat red = 1.0, green = 1.0, blue = 1.0, alpha = 1.0;
@@ -214,13 +297,33 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
 - (NSRect)bounds {
     CGFloat outset = [self decorationOutset];
     NSRect box = NSMakeRect(self.origin.x, self.origin.y, self.boxSize.width, self.boxSize.height);
-    return NSInsetRect(NSUnionRect(box, [self textBounds]), -outset, -outset);
+    NSRect bounds = NSInsetRect(NSUnionRect(box, [self textBounds]), -outset, -outset);
+    if (self.hasPointer) {
+        CGFloat reach = [self pointerHeadLength] + [self pointerLineWidth];
+        NSRect target = NSMakeRect(self.pointerTarget.x - reach, self.pointerTarget.y - reach, reach * 2.0, reach * 2.0);
+        bounds = NSUnionRect(bounds, target);
+    }
+    return bounds;
 }
 
 - (BOOL)containsPoint:(NSPoint)point tolerance:(CGFloat)tolerance {
     // The text itself, not empty space in a wide box.
     CGFloat reach = [self decorationOutset] + MAX(tolerance, 0.0);
-    return NSPointInRect(point, NSInsetRect([self textBounds], -reach, -reach));
+    if (NSPointInRect(point, NSInsetRect([self textBounds], -reach, -reach))) {
+        return YES;
+    }
+    if (!self.hasPointer) {
+        return NO;
+    }
+    // ...or the pointer, but not the empty space between the label and its target.
+    NSPoint a = [self pointerAnchor], b = self.pointerTarget;
+    CGFloat vx = b.x - a.x, vy = b.y - a.y;
+    CGFloat lengthSquared = vx * vx + vy * vy;
+    CGFloat t = lengthSquared > 0.0 ? ((point.x - a.x) * vx + (point.y - a.y) * vy) / lengthSquared : 0.0;
+    t = MAX(0.0, MIN(1.0, t));
+    CGFloat px = a.x + t * vx - point.x, py = a.y + t * vy - point.y;
+    CGFloat pointerReach = MAX(MAX(tolerance, 0.0), [self pointerHeadLength] * 0.5);
+    return (px * px + py * py) <= pointerReach * pointerReach;
 }
 
 - (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity {
@@ -256,6 +359,10 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
             drawInRect:NSOffsetRect(box, dx, dy)];
     };
 
+    if (self.hasPointer) {
+        [self drawPointerAtScale:scale opacity:opacity];
+    }
+
     switch (self.style) {
         case INKTextStyleOutline: {
             // Copies of the text in a ring round it: an outline that works with any font.
@@ -290,6 +397,8 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
 
 - (void)translateBy:(NSPoint)delta {
     self.origin = NSMakePoint(self.origin.x + delta.x, self.origin.y + delta.y);
+    // The pointer moves with its label.
+    self.pointerTarget = NSMakePoint(self.pointerTarget.x + delta.x, self.pointerTarget.y + delta.y);
 }
 
 - (id)copyWithZone:(NSZone *)zone {
@@ -298,6 +407,8 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
     copy.alignment = self.alignment;
     copy.widthIsFixed = self.widthIsFixed;
     copy.boxSize = self.boxSize;
+    copy.hasPointer = self.hasPointer;
+    copy.pointerTarget = self.pointerTarget;
     [copy fitToText];
     return copy;
 }
@@ -305,6 +416,17 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
 #pragma mark Saved form
 
 - (NSDictionary *)plistRepresentation {
+    NSDictionary *base = [self basePlistRepresentation];
+    if (!self.hasPointer) {
+        return base; // no pointer keys, so labels without one save as InkKit 0.1 wrote them
+    }
+    NSMutableDictionary *withPointer = [base mutableCopy];
+    withPointer[@"hasPointer"] = @YES;
+    withPointer[@"pointerTarget"] = INKPairFromPoint(self.pointerTarget);
+    return withPointer;
+}
+
+- (NSDictionary *)basePlistRepresentation {
     return @{ @"kind": @"text",
               @"text": self.text,
               @"fontName": self.font.fontName ?: @"",
@@ -345,6 +467,8 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
         NSPoint box = INKPointFromPair(dictionary[@"boxSize"], NSMakePoint(200.0, 1.0));
         text.boxSize = NSMakeSize(box.x, box.y);
     }
+    text.hasPointer = [dictionary[@"hasPointer"] respondsToSelector:@selector(boolValue)] && [dictionary[@"hasPointer"] boolValue];
+    text.pointerTarget = INKPointFromPair(dictionary[@"pointerTarget"], NSZeroPoint);
     [text fitToText];
     return text;
 }

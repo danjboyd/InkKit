@@ -48,6 +48,10 @@ typedef NS_ENUM(NSInteger, INKTextStyle) {
 @property (nonatomic, assign) BOOL widthIsFixed;
 @property (nonatomic, assign) INKTextStyle style;
 @property (nonatomic, assign) NSTextAlignment alignment;
+/// A callout pointer from the label to pointerTarget (world). On a Background label it's a tail in
+/// the box colour; otherwise a line with an arrowhead. Same as ScreenshotTool's (#33).
+@property (nonatomic, assign) BOOL hasPointer;
+@property (nonatomic, assign) NSPoint pointerTarget;
 /// The laid-out text's size at scale 1.
 @property (nonatomic, assign, readonly) NSSize measuredSize;
 
@@ -59,6 +63,10 @@ typedef NS_ENUM(NSInteger, INKTextStyle) {
 - (NSColor *)glyphColor;
 /// How far the style draws outside the text, in world units.
 - (CGFloat)decorationOutset;
+/// The text plus its outline, shadow or background (not the pointer).
+- (NSRect)decoratedTextBounds;
+/// Where the pointer leaves the label: the point on its edge nearest the target.
+- (NSPoint)pointerAnchor;
 /// The text's own area (narrower than a fixed-width box when the lines are short).
 - (NSRect)textBounds;
 - (CGFloat)lineHeight;

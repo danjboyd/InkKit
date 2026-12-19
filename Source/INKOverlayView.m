@@ -50,6 +50,9 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
 @property (nonatomic, assign) BOOL movingSelection;
 @property (nonatomic, assign) NSPoint moveStart;
 @property (nonatomic, assign) NSPoint moveDelta;
+/// A pointer tip being dragged: the label, and the copy drawn in its place until release.
+@property (nonatomic, strong, nullable) INKText *pointerOriginal;
+@property (nonatomic, strong, nullable) INKText *pointerEdit;
 /// YES while arrow-key nudges are gathering in moveDelta.
 @property (nonatomic, assign) BOOL nudging;
 /// Text editing: the field, and the label being edited (nil for a new one) and its origin.
@@ -194,6 +197,8 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
 
 - (void)abandonGesture {
     self.liveStroke = nil;
+    self.pointerOriginal = nil;
+    self.pointerEdit = nil;
     [self.pendingErase removeAllObjects];
     self.movingSelection = NO;
     self.moveDelta = NSZeroPoint;
@@ -276,6 +281,52 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
         [self.inkLayer moveItems:[self.selection copy] by:delta actionName:@"Move"];
     }
     [self setNeedsDisplay:YES];
+}
+
+#pragma mark Callout pointers
+
+- (void)setPointer:(BOOL)on forText:(INKText *)text {
+    if (!text || text.hasPointer == on || [self.inkLayer.items indexOfObjectIdenticalTo:text] == NSNotFound) {
+        return;
+    }
+    [self commitNudge];
+    INKText *changed = [text copy];
+    changed.hasPointer = on;
+    if (on) {
+        NSRect box = [changed decoratedTextBounds];
+        NSRect shown = NSInsetRect([self worldRectForViewRect:self.bounds], 12.0 / self.scale, 12.0 / self.scale);
+        NSPoint target = NSMakePoint(NSMinX(box) - 40.0, NSMaxY(box) + 50.0);
+        if (!NSIsEmptyRect(shown)) {
+            target.x = MAX(NSMinX(shown), MIN(target.x, NSMaxX(shown)));
+            target.y = MAX(NSMinY(shown), MIN(target.y, NSMaxY(shown)));
+        }
+        if (NSPointInRect(target, NSInsetRect(box, -4.0, -4.0))) {
+            target = NSMakePoint(NSMaxX(box) + 50.0, NSMaxY(box) + 50.0);
+        }
+        changed.pointerTarget = target;
+    }
+    BOOL wasSelected = [self isSelected:text];
+    [self.inkLayer replaceItem:text withItem:changed actionName:(on ? @"Add Pointer" : @"Remove Pointer")];
+    // The layer's change notification has dropped the old label from the selection.
+    if (wasSelected && ![self isSelected:changed]) {
+        [self.selection addObject:changed];
+        [self selectionDidChange];
+    }
+    [self setNeedsDisplay:YES];
+}
+
+/// A selected label whose pointer tip is under view point, or nil.
+- (INKText *)pointerTipAtViewPoint:(NSPoint)point {
+    for (id<INKItem> item in self.selection) {
+        if (![(NSObject *)item isKindOfClass:[INKText class]] || !((INKText *)item).hasPointer) {
+            continue;
+        }
+        NSPoint tip = [self viewPointForWorldPoint:((INKText *)item).pointerTarget];
+        if (hypot(tip.x - point.x, tip.y - point.y) <= INKHitSlop + 3.0) {
+            return (INKText *)item;
+        }
+    }
+    return nil;
 }
 
 #pragma mark Copy and paste
@@ -403,7 +454,7 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     if (self.tool == INKToolSelect) {
         // Only ink: clicks elsewhere reach the canvas.
         NSPoint local = [self convertPoint:point fromView:self.superview];
-        return [self itemAtViewPoint:local] ? self : nil;
+        return ([self itemAtViewPoint:local] || [self pointerTipAtViewPoint:local]) ? self : nil;
     }
     return self;
 }
@@ -557,6 +608,12 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
             return;
         }
         case INKToolSelect: {
+            INKText *tipped = shift ? nil : [self pointerTipAtViewPoint:point];
+            if (tipped) {
+                self.pointerOriginal = tipped;
+                self.pointerEdit = [tipped copy];
+                break;
+            }
             id<INKItem> item = [self itemAtViewPoint:point];
             if (!item) {
                 if (!shift && self.selection.count > 0) {
@@ -611,6 +668,8 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
             [self eraseAtViewPoint:NSMakePoint(from.x + (point.x - from.x) * t, from.y + (point.y - from.y) * t)];
         }
         self.lastEraserPoint = point;
+    } else if (self.pointerEdit) {
+        self.pointerEdit.pointerTarget = world;
     } else if (self.movingSelection && !self.nudging) {
         self.moveDelta = NSMakePoint(world.x - self.moveStart.x, world.y - self.moveStart.y);
     }
@@ -636,6 +695,18 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
         NSArray *erased = [self.pendingErase copy];
         [self.pendingErase removeAllObjects];
         [self.inkLayer removeItems:erased actionName:@"Erase"];
+    } else if (self.pointerEdit) {
+        INKText *original = self.pointerOriginal, *edited = self.pointerEdit;
+        self.pointerOriginal = nil;
+        self.pointerEdit = nil;
+        if (!NSEqualPoints(original.pointerTarget, edited.pointerTarget)) {
+            BOOL wasSelected = [self isSelected:original];
+            [self.inkLayer replaceItem:original withItem:edited actionName:@"Move Pointer"];
+            if (wasSelected && ![self isSelected:edited]) {
+                [self.selection addObject:edited];
+                [self selectionDidChange];
+            }
+        }
     } else if (self.movingSelection && !self.nudging) {
         NSPoint delta = self.moveDelta;
         self.movingSelection = NO;
@@ -804,6 +875,10 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
         if (item == (id<INKItem>)self.editedText || [self.pendingErase indexOfObjectIdenticalTo:item] != NSNotFound) {
             continue;
         }
+        if (item == (id<INKItem>)self.pointerOriginal && self.pointerEdit) {
+            [self.pointerEdit drawAtScale:scale opacity:opacity];
+            continue;
+        }
         BOOL moving = self.movingSelection && [self isSelected:item];
         NSRect bounds = [item bounds];
         if (moving) {
@@ -829,9 +904,24 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     // Selection: a dashed outline round each selected item, in screen points.
     if (self.selection.count > 0) {
         for (id<INKItem> item in self.selection) {
-            NSRect bounds = [item bounds];
+            id<INKItem> shown = (item == (id<INKItem>)self.pointerOriginal && self.pointerEdit) ? self.pointerEdit : item;
+            NSRect bounds = [shown bounds];
             if (self.movingSelection) {
                 bounds = NSOffsetRect(bounds, self.moveDelta.x, self.moveDelta.y);
+            }
+            if ([(NSObject *)shown isKindOfClass:[INKText class]] && ((INKText *)shown).hasPointer) {
+                // A handle on the pointer's tip, for aiming it.
+                NSPoint tip = ((INKText *)shown).pointerTarget;
+                if (self.movingSelection) {
+                    tip = NSMakePoint(tip.x + self.moveDelta.x, tip.y + self.moveDelta.y);
+                }
+                NSPoint at = [self viewPointForWorldPoint:tip];
+                NSBezierPath *handle = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(at.x - 5.0, at.y - 5.0, 10.0, 10.0)];
+                [[NSColor whiteColor] setFill];
+                [handle fill];
+                [handle setLineWidth:1.5];
+                [[NSColor colorWithDeviceRed:0.1 green:0.45 blue:0.95 alpha:1.0] setStroke];
+                [handle stroke];
             }
             NSRect rect = NSInsetRect(NSIntegralRect([self viewRectForWorldRect:bounds]), -3.5, -3.5);
             NSBezierPath *outline = [NSBezierPath bezierPathWithRect:rect];

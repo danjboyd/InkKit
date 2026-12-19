@@ -128,6 +128,8 @@ INK_EXPORT NSString * const INKOverlayToolDidChangeNotification;
 - (void)setPointer:(BOOL)on forText:(INKText *)text;
 /// The topmost item under a view point (the editor's label excepted), or nil: for context menus.
 - (nullable id<INKItem>)itemAtViewPoint:(NSPoint)point;
+/// An item's description for assistive tools: its -inkDescription, or "Drawing".
++ (NSString *)descriptionForItem:(id<INKItem>)item;
 
 /// The pasteboard type for copied ink: an array of items' plist forms.
 INK_EXPORT NSString * const INKPasteboardType;

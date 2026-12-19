@@ -37,6 +37,15 @@ static const CGFloat INKMinimumShapeLength = 3.0;
 /// Arrow-key nudges this close together are one undo step.
 static const NSTimeInterval INKNudgeBurstInterval = 0.5;
 
+#if !GNUSTEP
+/// One ink item as VoiceOver sees it: its description, where it is on screen, and a press that
+/// selects it. (GNUstep has no NSAccessibilityElement.)
+@interface INKAccessibilityItem : NSAccessibilityElement
+@property (nonatomic, weak) INKOverlayView *overlay;
+@property (nonatomic, weak) id<INKItem> item;
+@end
+#endif
+
 @interface INKOverlayView () <NSTextViewDelegate>
 @property (nonatomic, assign, readwrite) NSPoint worldOffset;
 @property (nonatomic, assign, readwrite) CGFloat scale;
@@ -62,6 +71,11 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
 @property (nonatomic, assign) BOOL committingText;
 /// The host restyled the label while it was being typed.
 @property (nonatomic, assign) BOOL editRestyled;
+#if !GNUSTEP
+/// One accessibility element per item, kept while the item lives so VoiceOver's focus stays put.
+@property (nonatomic, strong) NSMapTable *accessibilityItems;
+- (NSRect)screenRectForItem:(id<INKItem>)item;
+#endif
 @end
 
 @implementation INKOverlayView
@@ -1058,4 +1072,104 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     [NSGraphicsContext restoreGraphicsState];
 }
 
+#pragma mark Accessibility
+
++ (NSString *)descriptionForItem:(id<INKItem>)item {
+    NSString *description = [(NSObject *)item respondsToSelector:@selector(inkDescription)] ? [item inkDescription] : nil;
+    return description.length ? description : @"Drawing";
+}
+
+#if !GNUSTEP
+- (BOOL)isAccessibilityElement {
+    return YES;
+}
+
+- (NSAccessibilityRole)accessibilityRole {
+    return NSAccessibilityGroupRole;
+}
+
+- (NSString *)accessibilityLabel {
+    return @"Ink";
+}
+
+- (NSArray *)accessibilityChildren {
+    if (!self.accessibilityItems) {
+        self.accessibilityItems = [NSMapTable weakToStrongObjectsMapTable];
+    }
+    NSMutableArray *children = [[NSMutableArray alloc] init];
+    for (id<INKItem> item in self.inkLayer.items) {
+        if ([(NSObject *)item isKindOfClass:[INKPreservedItem class]]) {
+            continue; // nothing drawn, so nothing to describe
+        }
+        INKAccessibilityItem *element = [self.accessibilityItems objectForKey:item];
+        if (!element) {
+            element = [[INKAccessibilityItem alloc] init];
+            element.overlay = self;
+            element.item = item;
+            [self.accessibilityItems setObject:element forKey:item];
+        }
+        [children addObject:element];
+    }
+    NSArray *base = [super accessibilityChildren];
+    return base.count ? [children arrayByAddingObjectsFromArray:base] : children; // the label editor, while typing
+}
+
+/// An item's frame on screen, for VoiceOver's cursor.
+- (NSRect)screenRectForItem:(id<INKItem>)item {
+    NSRect rect = [self viewRectForWorldRect:[item bounds]];
+    if (NSIsEmptyRect(rect)) {
+        rect = NSInsetRect(rect, -1.0, -1.0);
+    }
+    NSRect inWindow = [self convertRect:rect toView:nil];
+    return self.window ? [self.window convertRectToScreen:inWindow] : inWindow;
+}
+#endif
+
 @end
+
+#if !GNUSTEP
+@implementation INKAccessibilityItem
+
+- (NSAccessibilityRole)accessibilityRole {
+    return NSAccessibilityImageRole;
+}
+
+- (NSString *)accessibilityRoleDescription {
+    return @"drawing";
+}
+
+- (NSString *)accessibilityLabel {
+    id<INKItem> item = self.item;
+    return item ? [INKOverlayView descriptionForItem:item] : @"";
+}
+
+- (id)accessibilityParent {
+    return self.overlay;
+}
+
+- (NSRect)accessibilityFrame {
+    id<INKItem> item = self.item;
+    return (item && self.overlay) ? [self.overlay screenRectForItem:item] : NSZeroRect;
+}
+
+- (BOOL)isAccessibilitySelected {
+    id<INKItem> item = self.item;
+    return item && [self.overlay.selectedItems indexOfObjectIdenticalTo:item] != NSNotFound;
+}
+
+- (BOOL)accessibilityPerformPress {
+    // Selects the item, with the select tool, so the keyboard can move, copy or delete it.
+    INKOverlayView *overlay = self.overlay;
+    id<INKItem> item = self.item;
+    if (!overlay || !item) {
+        return NO;
+    }
+    if (overlay.tool != INKToolSelect) {
+        overlay.tool = INKToolSelect;
+    }
+    [overlay selectItems:@[item]];
+    return YES;
+}
+
+@end
+#endif

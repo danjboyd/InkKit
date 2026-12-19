@@ -308,6 +308,18 @@ static const CGFloat INKHighlighterAlpha = 0.35;
     return copy;
 }
 
+#pragma mark Accessibility
+
+- (NSString *)inkDescription {
+    switch (self.type) {
+        case INKStrokeTypeHighlighter: return @"Highlight";
+        case INKStrokeTypeArrow: return @"Arrow";
+        case INKStrokeTypeRectangle: return @"Rectangle";
+        case INKStrokeTypePen:
+        default: return @"Pen stroke";
+    }
+}
+
 #pragma mark Saved form
 
 - (NSDictionary *)plistRepresentation {

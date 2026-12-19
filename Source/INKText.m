@@ -431,6 +431,14 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
     return copy;
 }
 
+#pragma mark Accessibility
+
+- (NSString *)inkDescription {
+    NSString *text = [self.text stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+    NSString *description = text.length ? [NSString stringWithFormat:@"Label: %@", text] : @"Empty label";
+    return self.hasPointer ? [description stringByAppendingString:@", with pointer"] : description;
+}
+
 #pragma mark Saved form
 
 - (NSDictionary *)plistRepresentation {

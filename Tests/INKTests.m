@@ -1258,6 +1258,49 @@ static void TestScreenshotToolWrappedLabel(void) {
     CHECK(unwrapped.boxSize.width > 200, @"and does grow (%@)", NSStringFromSize(unwrapped.boxSize));
 }
 
+static void TestAccessibility(void) {
+    INKStroke *arrow = [[INKStroke alloc] initWithType:INKStrokeTypeArrow color:Red() lineWidth:3.0];
+    [arrow setStartPoint:NSMakePoint(10, 10) endPoint:NSMakePoint(60, 40)];
+    INKStroke *highlight = [[INKStroke alloc] initWithType:INKStrokeTypeHighlighter color:Red() lineWidth:12.0];
+    [highlight addPoint:NSMakePoint(10, 100)];
+    [highlight addPoint:NSMakePoint(90, 100)];
+    INKText *label = [[INKText alloc] initWithText:@"Ship\nit" font:[NSFont systemFontOfSize:18.0] color:[NSColor blackColor]
+                                            origin:NSMakePoint(100, 20)];
+    label.hasPointer = YES;
+    label.pointerTarget = NSMakePoint(80, 80);
+    INKPreservedItem *kept = [[INKPreservedItem alloc] initWithEntry:@{ @"type": @5, @"points": @[@[@0, @0], @[@5, @5]] } listName:@"strokes"];
+    CHECK([[INKOverlayView descriptionForItem:arrow] isEqualToString:@"Arrow"] &&
+              [[INKOverlayView descriptionForItem:highlight] isEqualToString:@"Highlight"],
+          @"strokes describe themselves");
+    CHECK([[INKOverlayView descriptionForItem:label] isEqualToString:@"Label: Ship it, with pointer"],
+          @"a label reads its text on one line: %@", [INKOverlayView descriptionForItem:label]);
+    CHECK([[INKOverlayView descriptionForItem:(id<INKItem>)[[TestStep alloc] init]] isEqualToString:@"Drawing"],
+          @"an item without a description is a drawing");
+#if !GNUSTEP
+    INKOverlayView *overlay = [[INKOverlayView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    overlay.inkLayer = [[INKLayer alloc] initWithItems:@[arrow, kept, highlight, label]];
+    [overlay setWorldOffset:NSMakePoint(5, 5) scale:2.0];
+    NSArray *children = [overlay accessibilityChildren];
+    CHECK([overlay isAccessibilityElement] && [[overlay accessibilityLabel] isEqualToString:@"Ink"], @"the overlay is a group called Ink");
+    CHECK(children.count == 3, @"one element per drawn item, kept entries left out (%lu)", (unsigned long)children.count);
+    if (children.count == 3) {
+        CHECK([[children[0] accessibilityLabel] isEqualToString:@"Arrow"] &&
+                  [[children[2] accessibilityLabel] isEqualToString:@"Label: Ship it, with pointer"],
+              @"elements carry the descriptions, in layer order");
+        CHECK([children[0] accessibilityParent] == overlay, @"their parent is the overlay");
+        NSRect expected = [overlay viewRectForWorldRect:[arrow bounds]];
+        NSRect frame = [children[0] accessibilityFrame];
+        CHECK(Near(NSWidth(frame), NSWidth(expected)) && Near(NSHeight(frame), NSHeight(expected)) && NSWidth(frame) > 100,
+              @"an element's frame follows the camera (%@ vs %@)", NSStringFromRect(frame), NSStringFromRect(expected));
+        CHECK([overlay accessibilityChildren][1] == children[1], @"elements are stable between calls");
+        CHECK(![children[1] isAccessibilitySelected], @"not selected yet");
+        CHECK([children[1] accessibilityPerformPress] && overlay.tool == INKToolSelect &&
+                  overlay.selectedItems.count == 1 && overlay.selectedItems[0] == highlight && [children[1] isAccessibilitySelected],
+              @"pressing an element selects its item with the select tool");
+    }
+#endif
+}
+
 @interface TextHost : NSObject <INKOverlayViewDelegate>
 @property (nonatomic, assign) NSInteger began, ended;
 @property (nonatomic, strong) NSTextView *editor;
@@ -1415,6 +1458,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestUnflippedExport);
         RUN(TestScreenshotToolDrawingParity);
         RUN(TestScreenshotToolWrappedLabel);
+        RUN(TestAccessibility);
         RUN(TestTextEditingHooks);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }

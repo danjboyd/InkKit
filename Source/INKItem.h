@@ -47,6 +47,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// (p.x × scale, unflippedHeight − p.y × scale). Items that draw text implement this, since text
 /// drawn through a flipping transform comes out mirrored; for the rest, the layer flips the context.
 - (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity unflippedHeight:(CGFloat)unflippedHeight;
+/// What the item is, for VoiceOver and other assistive tools: "Arrow", "Label: Ship it". Items
+/// without it are described as "Drawing".
+- (NSString *)inkDescription;
 
 @end
 

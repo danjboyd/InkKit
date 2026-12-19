@@ -15,6 +15,7 @@ Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`.
   - Its arrows and rectangles read with their white outline.
   - New `INKText.maxWidth` wraps a label that grows with its text; ScreenshotTool labels wrapped at the image's edge read with it set.
   - Pixel tests cover the outline, the arrowhead and the highlighter's alpha.
+- **Accessibility:** on macOS, VoiceOver sees each item as its own element, with a description, a frame and a press that selects it. Items can describe themselves with `-inkDescription`; `+[INKOverlayView descriptionForItem:]` gives the description.
 - **Behaviour change:** `+layerWithScreenshotToolProject:error:` now returns steps and redactions on the layer, as `INKPreservedItem`s or your registered class, where v0.2.0 left them out. Select-all skips preserved items.
 
 ## v0.2.0 (2026-12-19, 08b3a53)

@@ -58,6 +58,8 @@ NSDictionary *plist = [ink.inkLayer plistRepresentation];
   - `-restyleSelectedTexts:actionName:` changes the selected labels as one undo step.
   - `inkOverlay:constrainTextOrigin:size:` lets you keep labels on the canvas.
 
+**Accessibility.** On macOS the overlay is a group called "Ink" for VoiceOver, with one element per item: its description ("Arrow", "Label: Ship it"), its frame on screen, and a press that selects it. Your own item kinds describe themselves with `-inkDescription`; without it they're "Drawing". GNUstep has no accessibility elements, but `+[INKOverlayView descriptionForItem:]` works there too.
+
 **Export.** `-[INKLayer drawUnflippedWithHeight:scale:]` draws the ink into an unflipped context, such as a bitmap for an exported image, with text upright.
 
 **Undo.**

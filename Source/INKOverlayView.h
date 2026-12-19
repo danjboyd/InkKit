@@ -62,6 +62,11 @@ INK_EXPORT NSString * const INKOverlayToolDidChangeNotification;
 /// Where a label being committed may sit: return origin, or moved (to keep labels on the canvas).
 /// size is the label's box, world units.
 - (NSPoint)inkOverlay:(INKOverlayView *)overlay constrainTextOrigin:(NSPoint)origin size:(NSSize)size;
+/// The undo menu's name for a change the overlay is about to make: return your own, or nil to keep
+/// InkKit's. name is InkKit's ("Pen", "Highlighter", "Arrow", "Rectangle", "Text", "Edit Text",
+/// "Delete Text", "Erase", "Move", "Move Pointer", "Delete", "Cut", "Paste"); items are what it
+/// changes (for "Text", the new label). ScreenshotTool keeps its own names this way.
+- (nullable NSString *)inkOverlay:(INKOverlayView *)overlay actionNameForChange:(NSString *)name items:(NSArray<id<INKItem>> *)items;
 @end
 
 /// A transparent view that draws an INKLayer over a zoomable, pannable canvas and lets the user

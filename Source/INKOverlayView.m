@@ -262,7 +262,7 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     [self commitNudge];
     NSArray *items = [self.selection copy];
     [self.selection removeAllObjects];
-    [self.inkLayer removeItems:items actionName:@"Delete"];
+    [self.inkLayer removeItems:items actionName:[self actionName:@"Delete" items:items]];
     [self selectionDidChange];
 }
 
@@ -301,7 +301,7 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     self.movingSelection = NO;
     self.moveDelta = NSZeroPoint;
     if (delta.x != 0.0 || delta.y != 0.0) {
-        [self.inkLayer moveItems:[self.selection copy] by:delta actionName:@"Move"];
+        [self.inkLayer moveItems:[self.selection copy] by:delta actionName:[self actionName:@"Move" items:[self.selection copy]]];
     }
     [self setNeedsDisplay:YES];
 }
@@ -393,7 +393,7 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     [self copy:sender];
     NSArray *items = [self.selection copy];
     [self.selection removeAllObjects];
-    [self.inkLayer removeItems:items actionName:@"Cut"];
+    [self.inkLayer removeItems:items actionName:[self actionName:@"Cut" items:items]];
     [self selectionDidChange];
 }
 
@@ -432,7 +432,7 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     for (id<INKItem> item in items) {
         [item translateBy:NSMakePoint(offset, offset)];
     }
-    [self.inkLayer addItems:items actionName:@"Paste"];
+    [self.inkLayer addItems:items actionName:[self actionName:@"Paste" items:items]];
     if (self.tool != INKToolSelect) {
         self.tool = INKToolSelect;
     }
@@ -712,19 +712,19 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
             keep = hypot(b.x - a.x, b.y - a.y) >= INKMinimumShapeLength;
         }
         if (keep) {
-            [self.inkLayer addItem:stroke actionName:[self actionNameForStroke:stroke]];
+            [self.inkLayer addItem:stroke actionName:[self actionName:[self actionNameForStroke:stroke] items:@[stroke]]];
         }
     } else if (self.tool == INKToolEraser && self.pendingErase.count > 0) {
         NSArray *erased = [self.pendingErase copy];
         [self.pendingErase removeAllObjects];
-        [self.inkLayer removeItems:erased actionName:@"Erase"];
+        [self.inkLayer removeItems:erased actionName:[self actionName:@"Erase" items:erased]];
     } else if (self.pointerEdit) {
         INKText *original = self.pointerOriginal, *edited = self.pointerEdit;
         self.pointerOriginal = nil;
         self.pointerEdit = nil;
         if (!NSEqualPoints(original.pointerTarget, edited.pointerTarget)) {
             BOOL wasSelected = [self isSelected:original];
-            [self.inkLayer replaceItem:original withItem:edited actionName:@"Move Pointer"];
+            [self.inkLayer replaceItem:original withItem:edited actionName:[self actionName:@"Move Pointer" items:@[original]]];
             if (wasSelected && ![self isSelected:edited]) {
                 [self.selection addObject:edited];
                 [self selectionDidChange];
@@ -734,9 +734,21 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
         NSPoint delta = self.moveDelta;
         self.movingSelection = NO;
         self.moveDelta = NSZeroPoint;
-        [self.inkLayer moveItems:[self.selection copy] by:delta actionName:@"Move"];
+        [self.inkLayer moveItems:[self.selection copy] by:delta actionName:[self actionName:@"Move" items:[self.selection copy]]];
     }
     [self setNeedsDisplay:YES];
+}
+
+/// The host's name for a change, through the delegate, or InkKit's.
+- (NSString *)actionName:(NSString *)name items:(NSArray<id<INKItem>> *)items {
+    id<INKOverlayViewDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(inkOverlay:actionNameForChange:items:)]) {
+        NSString *hosts = [delegate inkOverlay:self actionNameForChange:name items:items];
+        if (hosts.length) {
+            return hosts;
+        }
+    }
+    return name;
 }
 
 - (NSString *)actionNameForStroke:(INKStroke *)stroke {
@@ -969,16 +981,16 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
             label.alignment = self.textAlignment;
             [label fitToText];
             label.origin = [self constrainedOrigin:label.origin size:label.boxSize];
-            [self.inkLayer addItem:label actionName:@"Text"];
+            [self.inkLayer addItem:label actionName:[self actionName:@"Text" items:@[label]]];
         }
     } else if (blank) {
-        [self.inkLayer removeItems:@[original] actionName:@"Delete Text"];
+        [self.inkLayer removeItems:@[original] actionName:[self actionName:@"Delete Text" items:@[original]]];
     } else if (restyled || ![typed isEqualToString:original.text]) {
         INKText *edited = restyled ? [self styledCopyOf:original] : [original copy];
         edited.text = typed;
         NSPoint constrained = [self constrainedOrigin:edited.origin size:edited.boxSize];
         [edited translateBy:NSMakePoint(constrained.x - edited.origin.x, constrained.y - edited.origin.y)];
-        [self.inkLayer replaceItem:original withItem:edited actionName:@"Edit Text"];
+        [self.inkLayer replaceItem:original withItem:edited actionName:[self actionName:@"Edit Text" items:@[original]]];
     }
     if (editorHadFocus && self.tool != INKToolNone) {
         [self.window makeFirstResponder:self];

@@ -1301,6 +1301,73 @@ static void TestAccessibility(void) {
 #endif
 }
 
+/// A host that names undo steps as ScreenshotTool 0.5.0 does.
+@interface NamingHost : NSObject <INKOverlayViewDelegate>
+@property (nonatomic, assign) BOOL useInkKitNames;
+@property (nonatomic, copy) NSArray *lastItems;
+@end
+
+@implementation NamingHost
+- (NSString *)inkOverlay:(INKOverlayView *)overlay actionNameForChange:(NSString *)name items:(NSArray *)items {
+    self.lastItems = items;
+    if (self.useInkKitNames) {
+        return nil;
+    }
+    NSDictionary *names = @{ @"Pen": @"Draw Stroke", @"Highlighter": @"Draw Stroke", @"Rectangle": @"Draw Stroke",
+                             @"Arrow": @"Draw Arrow", @"Erase": @"Erase Stroke", @"Text": @"Insert Text" };
+    return names[name];
+}
+@end
+
+static void TestHostActionNames(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    NamingHost *host = [[NamingHost alloc] init];
+    overlay.delegate = host;
+
+    overlay.tool = INKToolPen;
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(20, 20) clickCount:1 shift:NO];
+        [overlay dragToViewPoint:NSMakePoint(120, 30)];
+        [overlay releaseAtViewPoint:NSMakePoint(120, 30)];
+    });
+    CHECK([undo.undoActionName isEqualToString:@"Draw Stroke"], @"the host names a pen stroke (%@)", undo.undoActionName);
+    CHECK(host.lastItems.count == 1 && host.lastItems[0] == overlay.inkLayer.items.lastObject, @"and is told which item");
+
+    overlay.tool = INKToolArrow;
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(20, 100) clickCount:1 shift:NO];
+        [overlay dragToViewPoint:NSMakePoint(160, 100)];
+        [overlay releaseAtViewPoint:NSMakePoint(160, 100)];
+    });
+    CHECK([undo.undoActionName isEqualToString:@"Draw Arrow"], @"an arrow (%@)", undo.undoActionName);
+
+    overlay.tool = INKToolEraser;
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(70, 0) clickCount:1 shift:NO];
+        [overlay dragToViewPoint:NSMakePoint(70, 120)];
+        [overlay releaseAtViewPoint:NSMakePoint(70, 120)];
+    });
+    CHECK(overlay.inkLayer.items.count == 0 && [undo.undoActionName isEqualToString:@"Erase Stroke"],
+          @"an erase (%lu left, %@)", (unsigned long)overlay.inkLayer.items.count, undo.undoActionName);
+    [undo undo];
+
+    overlay.tool = INKToolSelect;
+    [overlay selectAll:nil];
+    Grouped(undo, ^{ [overlay deleteSelection]; });
+    CHECK([undo.undoActionName isEqualToString:@"Delete"], @"a change the host doesn't rename keeps InkKit's name (%@)", undo.undoActionName);
+
+    host.useInkKitNames = YES;
+    [undo undo];
+    overlay.tool = INKToolPen;
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(20, 200) clickCount:1 shift:NO];
+        [overlay dragToViewPoint:NSMakePoint(120, 200)];
+        [overlay releaseAtViewPoint:NSMakePoint(120, 200)];
+    });
+    CHECK([undo.undoActionName isEqualToString:@"Pen"], @"nil keeps InkKit's name (%@)", undo.undoActionName);
+}
+
 @interface TextHost : NSObject <INKOverlayViewDelegate>
 @property (nonatomic, assign) NSInteger began, ended;
 @property (nonatomic, strong) NSTextView *editor;
@@ -1459,6 +1526,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestScreenshotToolDrawingParity);
         RUN(TestScreenshotToolWrappedLabel);
         RUN(TestAccessibility);
+        RUN(TestHostActionNames);
         RUN(TestTextEditingHooks);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }

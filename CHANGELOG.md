@@ -2,10 +2,11 @@
 
 Last updated: 2026-12-19.
 
-Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`.
+Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Before tagging, set `VERSION` in GNUmakefile to the tag's version.
 
-## Unreleased (main)
+## Unreleased (main, heading for v0.3.0)
 
+- **GNUmakefile `VERSION`** is 0.3.0. The v0.2.0 tag still says 0.1.0 there, so GNUstep builds of v0.2.0 name the library 0.1.0; the code is v0.2.0's.
 - **ScreenshotTool projects without loss** (5a0089a):
   - Numbered steps and redactions are no longer dropped. They read with a class registered for `screenshottool-stroke-<type>`, or are kept in place as `INKPreservedItem`.
   - New `-[INKLayer screenshotToolProjectWithImageData:imageSize:]` writes a project back.

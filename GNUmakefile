@@ -7,7 +7,8 @@
 include $(GNUSTEP_MAKEFILES)/common.make
 
 PACKAGE_NAME = InkKit
-VERSION = 0.1.0
+# The version main is heading for; set it to the tag's version in the commit that gets tagged.
+VERSION = 0.3.0
 
 LIBRARY_NAME = libInkKit
 libInkKit_OBJC_FILES = $(wildcard Source/*.m)

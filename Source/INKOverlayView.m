@@ -28,6 +28,8 @@ NSString * const INKOverlayToolDidChangeNotification = @"INKOverlayToolDidChange
 static const CGFloat INKHitSlop = 5.0;
 /// Arrows and rectangles shorter than this on screen are dropped as stray clicks.
 static const CGFloat INKMinimumShapeLength = 3.0;
+/// Arrow-key nudges this close together are one undo step.
+static const NSTimeInterval INKNudgeBurstInterval = 0.5;
 
 @interface INKOverlayView () <NSTextViewDelegate>
 @property (nonatomic, assign, readwrite) NSPoint worldOffset;
@@ -42,6 +44,8 @@ static const CGFloat INKMinimumShapeLength = 3.0;
 @property (nonatomic, assign) BOOL movingSelection;
 @property (nonatomic, assign) NSPoint moveStart;
 @property (nonatomic, assign) NSPoint moveDelta;
+/// YES while arrow-key nudges are gathering in moveDelta.
+@property (nonatomic, assign) BOOL nudging;
 /// Text editing: the field, and the label being edited (nil for a new one) and its origin.
 @property (nonatomic, strong, nullable) NSTextView *editor;
 @property (nonatomic, strong, nullable) INKText *editedText;
@@ -71,6 +75,7 @@ static const CGFloat INKMinimumShapeLength = 3.0;
 }
 
 - (void)dealloc {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -99,6 +104,7 @@ static const CGFloat INKMinimumShapeLength = 3.0;
         return;
     }
     [self endTextEditing];
+    [self commitNudge];
     _inkLayer = inkLayer ?: [[INKLayer alloc] init];
     [self observeLayer:_inkLayer];
     [self.selection removeAllObjects];
@@ -155,6 +161,7 @@ static const CGFloat INKMinimumShapeLength = 3.0;
         return;
     }
     [self endTextEditing];
+    [self commitNudge];
     [self abandonGesture];
     _tool = tool;
     if (tool != INKToolSelect && self.selection.count > 0) {
@@ -187,6 +194,7 @@ static const CGFloat INKMinimumShapeLength = 3.0;
 
 - (void)cancelInk {
     [self endTextEditing];
+    [self commitNudge];
     [self abandonGesture];
     self.tool = INKToolNone;
 }
@@ -198,6 +206,7 @@ static const CGFloat INKMinimumShapeLength = 3.0;
 }
 
 - (void)selectItems:(NSArray<id<INKItem>> *)items {
+    [self commitNudge];
     NSArray *all = self.inkLayer.items;
     NSMutableArray *chosen = [[NSMutableArray alloc] init];
     for (id<INKItem> item in items) {
@@ -221,10 +230,45 @@ static const CGFloat INKMinimumShapeLength = 3.0;
     if (self.selection.count == 0) {
         return;
     }
+    [self commitNudge];
     NSArray *items = [self.selection copy];
     [self.selection removeAllObjects];
     [self.inkLayer removeItems:items actionName:@"Delete"];
     [self selectionDidChange];
+}
+
+- (IBAction)selectAll:(id)sender {
+    if (self.tool != INKToolSelect) {
+        self.tool = INKToolSelect;
+    }
+    [self selectItems:self.inkLayer.items];
+}
+
+- (void)nudgeSelectionByViewDelta:(NSPoint)delta {
+    if (self.selection.count == 0 || (self.movingSelection && !self.nudging)) {
+        return;
+    }
+    self.nudging = YES;
+    self.movingSelection = YES;
+    self.moveDelta = NSMakePoint(self.moveDelta.x + delta.x / self.scale, self.moveDelta.y + delta.y / self.scale);
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(commitNudge) object:nil];
+    [self performSelector:@selector(commitNudge) withObject:nil afterDelay:INKNudgeBurstInterval];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)commitNudge {
+    if (!self.nudging) {
+        return;
+    }
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(commitNudge) object:nil];
+    NSPoint delta = self.moveDelta;
+    self.nudging = NO;
+    self.movingSelection = NO;
+    self.moveDelta = NSZeroPoint;
+    if (delta.x != 0.0 || delta.y != 0.0) {
+        [self.inkLayer moveItems:[self.selection copy] by:delta actionName:@"Move"];
+    }
+    [self setNeedsDisplay:YES];
 }
 
 - (BOOL)isSelected:(id<INKItem>)item {
@@ -296,10 +340,33 @@ static const CGFloat INKMinimumShapeLength = 3.0;
 - (void)keyDown:(NSEvent *)event {
     NSString *characters = event.charactersIgnoringModifiers;
     unichar key = characters.length > 0 ? [characters characterAtIndex:0] : 0;
+    NSEventModifierFlags flags = event.modifierFlags;
     if (key == 0x1b) {
         [self cancelInk];
         return;
     }
+    if (self.tool == INKToolSelect) {
+        if ((key == 'a' || key == 'A') && (flags & (NSEventModifierFlagCommand | NSEventModifierFlagControl))) {
+            [self selectAll:nil];
+            return;
+        }
+        if (self.selection.count > 0) {
+            CGFloat step = (flags & NSEventModifierFlagShift) ? 10.0 : 1.0;
+            NSPoint delta = NSZeroPoint;
+            switch (key) {
+                case NSLeftArrowFunctionKey: delta.x = -step; break;
+                case NSRightArrowFunctionKey: delta.x = step; break;
+                case NSUpArrowFunctionKey: delta.y = -step; break;   // flipped: up is -y
+                case NSDownArrowFunctionKey: delta.y = step; break;
+                default: break;
+            }
+            if (delta.x != 0.0 || delta.y != 0.0) {
+                [self nudgeSelectionByViewDelta:delta];
+                return;
+            }
+        }
+    }
+    [self commitNudge];
     if ((key == NSDeleteCharacter || key == NSBackspaceCharacter || key == NSDeleteFunctionKey) && self.selection.count > 0) {
         [self deleteSelection];
         return;
@@ -341,6 +408,7 @@ static const CGFloat INKMinimumShapeLength = 3.0;
         [self endTextEditing];
         return;
     }
+    [self commitNudge];
     [self abandonGesture];
     switch (self.tool) {
         case INKToolPen:
@@ -429,7 +497,7 @@ static const CGFloat INKMinimumShapeLength = 3.0;
             [self eraseAtViewPoint:NSMakePoint(from.x + (point.x - from.x) * t, from.y + (point.y - from.y) * t)];
         }
         self.lastEraserPoint = point;
-    } else if (self.movingSelection) {
+    } else if (self.movingSelection && !self.nudging) {
         self.moveDelta = NSMakePoint(world.x - self.moveStart.x, world.y - self.moveStart.y);
     }
     [self setNeedsDisplay:YES];
@@ -454,7 +522,7 @@ static const CGFloat INKMinimumShapeLength = 3.0;
         NSArray *erased = [self.pendingErase copy];
         [self.pendingErase removeAllObjects];
         [self.inkLayer removeItems:erased actionName:@"Erase"];
-    } else if (self.movingSelection) {
+    } else if (self.movingSelection && !self.nudging) {
         NSPoint delta = self.moveDelta;
         self.movingSelection = NO;
         self.moveDelta = NSZeroPoint;

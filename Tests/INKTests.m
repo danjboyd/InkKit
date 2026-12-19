@@ -619,6 +619,70 @@ static void TestScreenshotToolStrokeForm(void) {
           @"a layer of ScreenshotTool strokes skips what isn't ink");
 }
 
+static NSEvent *Key(unichar key, NSEventModifierFlags flags) {
+    NSString *characters = [NSString stringWithCharacters:&key length:1];
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags timestamp:0 windowNumber:0
+                             context:nil characters:characters charactersIgnoringModifiers:characters isARepeat:NO keyCode:0];
+}
+
+static void TestNudgeAndSelectAll(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    INKLayer *sample = SampleLayer();
+    for (id<INKItem> item in sample.items) {
+        Grouped(undo, ^{ [overlay.inkLayer addItem:[(NSObject *)item copy] actionName:nil]; });
+    }
+    [undo removeAllActions];
+    NSArray *items = overlay.inkLayer.items;
+    [overlay setWorldOffset:NSZeroPoint scale:2.0];
+    overlay.tool = INKToolSelect;
+
+    [overlay keyDown:Key('a', NSEventModifierFlagCommand)];
+    CHECK(overlay.selectedItems.count == 3, @"Cmd+A selects everything (%lu)", (unsigned long)overlay.selectedItems.count);
+    [overlay selectItems:@[]];
+    [overlay keyDown:Key('a', NSEventModifierFlagControl)];
+    CHECK(overlay.selectedItems.count == 3, @"so does Ctrl+A");
+
+    [overlay selectItems:@[items[1]]];
+    NSRect before = [items[1] bounds];
+    Grouped(undo, ^{
+        [overlay keyDown:Key(NSRightArrowFunctionKey, 0)];
+        [overlay keyDown:Key(NSRightArrowFunctionKey, 0)];
+        [overlay keyDown:Key(NSDownArrowFunctionKey, NSEventModifierFlagShift)];
+        CHECK(NSEqualRects([items[1] bounds], before), @"a burst shows at once but reaches the layer when it ends");
+        [overlay commitNudge];
+    });
+    // Screen points at scale 2: 2 right is 1 world point; Shift-down 10 is 5.
+    CHECK(NSEqualRects([items[1] bounds], NSOffsetRect(before, 1, 5)), @"three nudges %@", NSStringFromRect([items[1] bounds]));
+    CHECK(NSEqualRects([items[0] bounds], [sample.items[0] bounds]), @"only the selection moves");
+    [undo undo];
+    CHECK(NSEqualRects([items[1] bounds], before), @"one undo takes back the whole burst");
+
+    Grouped(undo, ^{
+        [overlay keyDown:Key(NSUpArrowFunctionKey, 0)];
+        [overlay pressAtViewPoint:NSMakePoint(390, 290) clickCount:1 shift:NO]; // a click ends the burst
+        [overlay releaseAtViewPoint:NSMakePoint(390, 290)];
+    });
+    CHECK(NSEqualRects([items[1] bounds], NSOffsetRect(before, 0, -0.5)), @"a press commits a pending nudge %@",
+          NSStringFromRect([items[1] bounds]));
+
+    [overlay selectItems:@[items[0]]];
+    overlay.tool = INKToolPen;
+    [overlay keyDown:Key('a', NSEventModifierFlagCommand)];
+    CHECK(overlay.selectedItems.count == 0, @"Cmd+A is the canvas's with a drawing tool");
+
+    // A burst ends on its own after half a second.
+    overlay.tool = INKToolSelect;
+    [overlay selectItems:@[items[2]]];
+    NSRect labelBefore = [items[2] bounds];
+    [undo beginUndoGrouping];
+    [overlay keyDown:Key(NSLeftArrowFunctionKey, 0)];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.8]];
+    [undo endUndoGrouping];
+    CHECK(NSEqualRects([items[2] bounds], NSOffsetRect(labelBefore, -0.5, 0)), @"the burst commits after a pause %@",
+          NSStringFromRect([items[2] bounds]));
+}
+
 /// The view's own pixels: its -drawRect: into a cleared bitmap, flipped as the view is. No window
 /// and no ancestor background, so it reads the same on GNUstep and macOS. (Strokes only: text would
 /// need a flipped context, not just a flipped transform.)
@@ -752,6 +816,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestEraserAtScales);
         RUN(TestSelectAtHighZoom);
         RUN(TestScreenshotToolStrokeForm);
+        RUN(TestNudgeAndSelectAll);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }
     return gFailures == 0 ? 0 : 1;

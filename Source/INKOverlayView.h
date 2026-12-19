@@ -96,6 +96,16 @@ FOUNDATION_EXPORT NSString * const INKOverlayToolDidChangeNotification;
 @property (nonatomic, copy, readonly) NSArray<id<INKItem>> *selectedItems;
 - (void)selectItems:(NSArray<id<INKItem>> *)items;
 - (void)deleteSelection;
+/// Selects every item (Cmd/Ctrl+A with the select tool, or an Edit menu's Select All).
+- (IBAction)selectAll:(nullable id)sender;
+
+/// Moves the selection by a screen-point delta, as an arrow key does (1 point; 10 with Shift).
+/// Nudges within half a second of each other are one undo step; the move shows at once and
+/// reaches the layer when the burst ends.
+- (void)nudgeSelectionByViewDelta:(NSPoint)delta;
+/// Finishes a burst of nudges now. Any other press, key or tool change does this; call it
+/// before saving the layer.
+- (void)commitNudge;
 /// YES while a label is being typed.
 @property (nonatomic, readonly, getter=isEditingText) BOOL editingText;
 /// Finishes typing a label (as clicking away does).

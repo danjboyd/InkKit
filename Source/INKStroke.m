@@ -124,23 +124,34 @@ static const CGFloat INKHighlighterAlpha = 0.35;
 }
 
 - (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity {
+    [self drawAtScale:scale opacity:opacity unflippedHeight:0.0];
+}
+
+/// World point p in the context being drawn: p × scale, flipped to height − y × scale when
+/// unflippedHeight is set. Mapping the points, rather than drawing through a flipping transform,
+/// rasterises exports as ScreenshotTool's do.
+static NSPoint INKMapPoint(NSPoint p, CGFloat scale, CGFloat unflippedHeight) {
+    return NSMakePoint(p.x * scale, unflippedHeight > 0.0 ? unflippedHeight - p.y * scale : p.y * scale);
+}
+
+- (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity unflippedHeight:(CGFloat)unflippedHeight {
     if (self.mutablePoints.count == 0 || scale <= 0.0 || opacity <= 0.0) {
         return;
     }
     if (self.type == INKStrokeTypeArrow) {
-        [self drawArrowAtScale:scale opacity:opacity];
+        [self drawArrowAtScale:scale opacity:opacity unflippedHeight:unflippedHeight];
         return;
     }
     if (self.type == INKStrokeTypeRectangle) {
-        [self drawRectangleAtScale:scale opacity:opacity];
+        [self drawRectangleAtScale:scale opacity:opacity unflippedHeight:unflippedHeight];
         return;
     }
     NSColor *color = [self strokeColorWithOpacity:opacity];
     if (self.mutablePoints.count == 1) {
-        NSPoint p = self.mutablePoints.firstObject.pointValue;
+        NSPoint p = INKMapPoint(self.mutablePoints.firstObject.pointValue, scale, unflippedHeight);
         CGFloat diameter = MAX(self.lineWidth * scale, 1.0);
         [color setFill];
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(p.x * scale - diameter * 0.5, p.y * scale - diameter * 0.5,
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(p.x - diameter * 0.5, p.y - diameter * 0.5,
                                                             diameter, diameter)] fill];
         return;
     }
@@ -150,7 +161,7 @@ static const CGFloat INKHighlighterAlpha = 0.35;
     [path setLineWidth:self.lineWidth * scale];
     BOOL first = YES;
     for (NSValue *value in self.mutablePoints) {
-        NSPoint p = NSMakePoint(value.pointValue.x * scale, value.pointValue.y * scale);
+        NSPoint p = INKMapPoint(value.pointValue, scale, unflippedHeight);
         if (first) {
             [path moveToPoint:p];
             first = NO;
@@ -162,7 +173,7 @@ static const CGFloat INKHighlighterAlpha = 0.35;
     [path stroke];
 }
 
-- (void)drawArrowAtScale:(CGFloat)scale opacity:(CGFloat)opacity {
+- (void)drawArrowAtScale:(CGFloat)scale opacity:(CGFloat)opacity unflippedHeight:(CGFloat)unflippedHeight {
     if (self.mutablePoints.count < 2) {
         return;
     }
@@ -180,7 +191,7 @@ static const CGFloat INKHighlighterAlpha = 0.35;
     NSPoint base = NSMakePoint(end.x - ux * head, end.y - uy * head);
     NSPoint shaftEnd = NSMakePoint(end.x - ux * head * 0.6, end.y - uy * head * 0.6);
     NSPoint (^s)(NSPoint) = ^NSPoint(NSPoint p) {
-        return NSMakePoint(p.x * scale, p.y * scale);
+        return INKMapPoint(p, scale, unflippedHeight);
     };
 
     NSBezierPath *shaft = [NSBezierPath bezierPath];
@@ -217,12 +228,15 @@ static const CGFloat INKHighlighterAlpha = 0.35;
     }
 }
 
-- (void)drawRectangleAtScale:(CGFloat)scale opacity:(CGFloat)opacity {
+- (void)drawRectangleAtScale:(CGFloat)scale opacity:(CGFloat)opacity unflippedHeight:(CGFloat)unflippedHeight {
     NSRect rect = [self shapeRect];
     if (NSWidth(rect) < 0.5 && NSHeight(rect) < 0.5) {
         return;
     }
     NSRect scaled = NSMakeRect(rect.origin.x * scale, rect.origin.y * scale, rect.size.width * scale, rect.size.height * scale);
+    if (unflippedHeight > 0.0) {
+        scaled.origin.y = unflippedHeight - NSMaxY(scaled);
+    }
     CGFloat radius = MIN(4.0 * scale, MIN(NSWidth(scaled), NSHeight(scaled)) * 0.5);
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:scaled xRadius:radius yRadius:radius];
     [path setLineJoinStyle:INKLineJoinRound];

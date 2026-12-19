@@ -63,6 +63,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSRect)shapeRect;
 /// Length of an arrow's head, from its tip back to its base.
 - (CGFloat)arrowHeadLength;
+/// Draws into an unflipped context unflippedHeight tall (see INKItem), mapping each point rather
+/// than flipping the context, as ScreenshotTool's export does; 0 draws flipped, as -drawAtScale:opacity:.
+- (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity unflippedHeight:(CGFloat)unflippedHeight;
 
 /// A stroke from its saved form (InkKit's, or ScreenshotTool's without a "kind"), or nil.
 + (nullable instancetype)strokeWithPlistRepresentation:(NSDictionary *)dictionary;

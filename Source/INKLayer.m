@@ -265,6 +265,27 @@ static NSString * const INKErrorDomain = @"InkKit";
 
 static NSError *INKError(NSInteger code, NSString *message);
 
+static NSMutableDictionary<NSString *, Class> *INKRegisteredKinds(void) {
+    static NSMutableDictionary *kinds = nil;
+    if (!kinds) {
+        kinds = [[NSMutableDictionary alloc] init];
+    }
+    return kinds;
+}
+
++ (void)registerItemClass:(Class<INKItemReading>)itemClass forKind:(NSString *)kind {
+    if (kind.length == 0 || [kind isEqual:@"stroke"] || [kind isEqual:@"text"]) {
+        return;
+    }
+    @synchronized (self) {
+        if (itemClass) {
+            INKRegisteredKinds()[kind] = itemClass;
+        } else {
+            [INKRegisteredKinds() removeObjectForKey:kind];
+        }
+    }
+}
+
 + (id<INKItem>)itemWithPlistRepresentation:(NSDictionary *)dictionary {
     if (![dictionary isKindOfClass:[NSDictionary class]]) {
         return nil;
@@ -275,6 +296,19 @@ static NSError *INKError(NSInteger code, NSString *message);
     }
     if ([kind isEqual:@"text"]) {
         return [INKText textWithPlistRepresentation:dictionary];
+    }
+    if ([kind isKindOfClass:[NSString class]]) {
+        Class registered = nil;
+        @synchronized (self) {
+            registered = INKRegisteredKinds()[kind];
+        }
+        id<INKItem> item = nil;
+        @try {
+            item = [(Class<INKItemReading>)registered itemWithPlistRepresentation:dictionary];
+        } @catch (NSException *exception) {
+            item = nil; // a host's reader that throws loses that item, not the layer
+        }
+        return [(NSObject *)item conformsToProtocol:@protocol(INKItem)] ? item : nil;
     }
     if (!kind && dictionary[@"points"]) {
         // ScreenshotTool's MarkupStroke form has no kind; its ink types read, steps and redactions don't.

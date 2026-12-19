@@ -89,6 +89,10 @@ INK_EXPORT const NSInteger INKLayerFormatVersion;
 /// the image is the host's. Errors as +layerWithPlistRepresentation:error:.
 + (nullable instancetype)layerWithScreenshotToolProject:(id)project error:(NSError **)error;
 
+/// Reads saved items of kind with itemClass, for every layer in the process. "stroke" and "text"
+/// are InkKit's and can't be replaced; nil unregisters. Register before reading layers (at launch).
++ (void)registerItemClass:(nullable Class<INKItemReading>)itemClass forKind:(NSString *)kind;
+
 /// An item from its plist form, or nil. ScreenshotTool's stroke and text forms (no "kind") read too.
 + (nullable id<INKItem>)itemWithPlistRepresentation:(NSDictionary *)dictionary;
 

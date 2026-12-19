@@ -909,6 +909,76 @@ static void TestOverlayPointers(void) {
     CHECK([overlay itemAtViewPoint:NSMakePoint(160, 48)] == overlay.inkLayer.items.firstObject, @"-itemAtViewPoint: finds the label");
 }
 
+/// A host's own item: a numbered disc, as ScreenshotTool's steps.
+@interface TestStep : NSObject <INKItemReading>
+@property (nonatomic, assign) NSPoint center;
+@property (nonatomic, assign) NSInteger number;
+@end
+
+@implementation TestStep
+- (NSRect)bounds { return NSMakeRect(self.center.x - 12, self.center.y - 12, 24, 24); }
+- (BOOL)containsPoint:(NSPoint)point tolerance:(CGFloat)tolerance {
+    return hypot(point.x - self.center.x, point.y - self.center.y) <= 12 + tolerance;
+}
+- (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity {
+    [INKColorWithOpacity(Red(), opacity) setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect((self.center.x - 12) * scale, (self.center.y - 12) * scale, 24 * scale, 24 * scale)] fill];
+}
+- (void)translateBy:(NSPoint)delta { self.center = NSMakePoint(self.center.x + delta.x, self.center.y + delta.y); }
+- (NSDictionary *)plistRepresentation {
+    return @{ @"kind": @"test.step", @"center": INKPairFromPoint(self.center), @"number": @(self.number) };
+}
+- (id)copyWithZone:(NSZone *)zone {
+    TestStep *copy = [[TestStep alloc] init];
+    copy.center = self.center;
+    copy.number = self.number;
+    return copy;
+}
++ (id<INKItem>)itemWithPlistRepresentation:(NSDictionary *)dictionary {
+    if (![dictionary[@"number"] isKindOfClass:[NSNumber class]]) {
+        return nil;
+    }
+    TestStep *step = [[TestStep alloc] init];
+    step.center = INKPointFromPair(dictionary[@"center"], NSZeroPoint);
+    step.number = [dictionary[@"number"] integerValue];
+    return step;
+}
+@end
+
+static void TestCustomItemKinds(void) {
+    NSDictionary *saved = @{ @"format": @"InkKit", @"version": @1, @"items": @[
+        @{ @"kind": @"stroke", @"type": @0, @"color": @"1,0,0,1", @"lineWidth": @2, @"points": @[@[@0, @0], @[@10, @0]] },
+        @{ @"kind": @"test.step", @"center": @[@50, @60], @"number": @3 },
+        @{ @"kind": @"test.step", @"center": @[@1, @1] }, // unreadable: no number
+    ] };
+    CHECK([INKLayer layerWithPlistRepresentation:saved error:NULL].items.count == 1, @"unregistered kinds are skipped");
+    [INKLayer registerItemClass:[TestStep class] forKind:@"test.step"];
+    [INKLayer registerItemClass:[TestStep class] forKind:@"stroke"]; // refused: InkKit's own
+    INKLayer *layer = [INKLayer layerWithPlistRepresentation:saved error:NULL];
+    CHECK(layer.items.count == 2 && [(NSObject *)layer.items[0] isKindOfClass:[INKStroke class]], @"a registered kind reads (%lu)",
+          (unsigned long)layer.items.count);
+    TestStep *step = (TestStep *)layer.items.lastObject;
+    CHECK([step isKindOfClass:[TestStep class]] && step.number == 3 && NSEqualPoints(step.center, NSMakePoint(50, 60)), @"its fields");
+    CHECK([[layer plistRepresentation][@"items"][1] isEqual:saved[@"items"][1]], @"and it saves back the same");
+
+    INKOverlayView *overlay = MakeOverlay();
+    overlay.inkLayer = layer;
+    layer.undoManager = ManualUndo();
+#if defined(GNUSTEP)
+    overlay.usesPasteboard = NO;
+#else
+    overlay.pasteboard = [NSPasteboard pasteboardWithUniqueName];
+#endif
+    overlay.tool = INKToolSelect;
+    [overlay pressAtViewPoint:NSMakePoint(52, 61) clickCount:1 shift:NO];
+    [overlay releaseAtViewPoint:NSMakePoint(52, 61)];
+    CHECK(overlay.selectedItems.firstObject == step, @"the overlay selects it like any item");
+    Grouped(layer.undoManager, ^{ [overlay copy:nil]; [overlay paste:nil]; });
+    CHECK(layer.items.count == 3 && [(NSObject *)layer.items.lastObject isKindOfClass:[TestStep class]], @"and copies and pastes it");
+    [INKLayer registerItemClass:nil forKind:@"test.step"];
+    CHECK([INKLayer layerWithPlistRepresentation:saved error:NULL].items.count == 1, @"unregistering stops reading it");
+}
+
 static void TestOverlayRendering(void) {
     INKOverlayView *overlay = MakeOverlay();
     INKStroke *stroke = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:6.0];
@@ -988,6 +1058,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestScreenshotToolProject);
         RUN(TestCalloutPointers);
         RUN(TestOverlayPointers);
+        RUN(TestCustomItemKinds);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }
     return gFailures == 0 ? 0 : 1;

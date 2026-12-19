@@ -44,4 +44,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+/// A host's own item kind (ScreenshotTool's numbered steps, a card table's stickers). Register the
+/// class with +[INKLayer registerItemClass:forKind:]; its saved form carries that "kind".
+@protocol INKItemReading <INKItem>
+/// The item from its saved form, or nil if it can't be read.
++ (nullable id<INKItem>)itemWithPlistRepresentation:(NSDictionary *)dictionary;
+@end
+
 NS_ASSUME_NONNULL_END

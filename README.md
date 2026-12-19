@@ -13,7 +13,7 @@ It started as the markup tools of [ScreenshotTool](https://github.com/danjboyd/S
 | Class | What it is |
 | --- | --- |
 | `INKStroke` | Pen, highlighter, arrow or rectangle: a colour, a width and points. |
-| `INKText` | A text label, which can be plain, outlined, shadowed or on a background box. |
+| `INKText` | A text label, which can be plain, outlined, shadowed or on a background box, with an optional callout pointer. |
 | `INKLayer` | The ordered list of items. It draws them, hit-tests them, makes undoable changes and saves them. |
 | `INKOverlayView` | The transparent view you put over your canvas. It handles the tools, the mouse and the camera. |
 | `INKPalette` | An optional tool bar: tools, a colour well and widths. You can use your own controls instead. |
@@ -70,6 +70,7 @@ NSDictionary *plist = [ink.inkLayer plistRepresentation];
 - **Text styles:** 0 plain, 1 outline, 2 shadow, 3 background.
 - **Alignment:** 0 left, 1 centre, 2 right.
 - **Reading:** a newer `version` is refused with an error. An item of a kind this version doesn't know is skipped, and the rest still load.
+- **Your own kinds:** a class conforming to `INKItemReading` (an `INKItem` with `+itemWithPlistRepresentation:`), registered with `+[INKLayer registerItemClass:forKind:]`, reads, saves, draws, selects, moves, erases and pastes like InkKit's own.
 - **ScreenshotTool's markup** also reads. Its `MarkupStroke` and `MarkupText` forms have no `kind`, and they read as items. `+layerWithScreenshotToolProject:error:` reads a whole project file's dictionary. Pens, highlighters, arrows, rectangles and texts come across. Steps, redactions and callout pointers are left out for now.
 
 ## On a Trellis canvas (Card Table)

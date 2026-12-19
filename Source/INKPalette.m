@@ -97,6 +97,9 @@ static const CGFloat INKPaletteGap = 8.0;
 }
 
 - (void)rebuild {
+#if defined(GNUSTEP)
+    CGFloat segmentsWidth = 0.0;
+#endif
     self.toolControl.segmentCount = (NSInteger)self.tools.count;
     [self.toolControl.cell setTrackingMode:NSSegmentSwitchTrackingSelectOne];
     for (NSUInteger index = 0; index < self.tools.count; index++) {
@@ -108,11 +111,21 @@ static const CGFloat INKPaletteGap = 8.0;
         NSFont *font = self.toolControl.font ?: [NSFont systemFontOfSize:0.0];
         CGFloat width = ceil([label sizeWithAttributes:@{NSFontAttributeName : font}].width) + 12.0;
         [self.toolControl setWidth:width forSegment:(NSInteger)index];
+        segmentsWidth += width;
 #else
         [self.toolControl setWidth:0.0 forSegment:(NSInteger)index];
 #endif
     }
     [self.toolControl sizeToFit];
+#if defined(GNUSTEP)
+    // Some GNUstep releases (MSYS2's, for one) have no -[NSSegmentedCell cellSize] of their own, so
+    // -sizeToFit shrinks the control to its border (7 x 15) and the tools don't show.
+    if (NSWidth(self.toolControl.frame) < segmentsWidth) {
+        NSRect frame = self.toolControl.frame;
+        frame.size = NSMakeSize(segmentsWidth, MAX(NSHeight(frame), 24.0));
+        self.toolControl.frame = frame;
+    }
+#endif
 
     [self.widthMenu removeAllItems];
     for (NSNumber *width in self.lineWidths) {

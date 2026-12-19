@@ -240,6 +240,15 @@
     [self addSampleInk];
     NSView *content = self.window.contentView;
     [content layoutSubtreeIfNeeded];
+#if defined(GNUSTEP)
+    // GNUstep's NSImage asks a bitmap context's destination for -deviceDescription, which
+    // NSBitmapImageRep doesn't have, so the palette's images raise. Draw the (unshown) window's own
+    // backing store and read it back instead.
+    [content display];
+    [content lockFocus];
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithFocusedViewRect:content.bounds];
+    [content unlockFocus];
+#else
     NSBitmapImageRep *rep = [content bitmapImageRepForCachingDisplayInRect:content.bounds];
     NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
     [NSGraphicsContext saveGraphicsState];
@@ -249,6 +258,7 @@
     [NSGraphicsContext restoreGraphicsState];
     // Controls draw through this path in an offscreen window; -cacheDisplayInRect: leaves them out.
     [content displayRectIgnoringOpacity:content.bounds inContext:context];
+#endif
 #if defined(GNUSTEP)
     NSData *png = [rep representationUsingType:NSPNGFileType properties:@{}];
 #else

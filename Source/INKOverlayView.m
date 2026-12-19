@@ -60,6 +60,8 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
 @property (nonatomic, strong, nullable) INKText *editedText;
 @property (nonatomic, assign) NSPoint editOrigin;
 @property (nonatomic, assign) BOOL committingText;
+/// The host restyled the label while it was being typed.
+@property (nonatomic, assign) BOOL editRestyled;
 @end
 
 @implementation INKOverlayView
@@ -76,6 +78,7 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
         _highlighterWidth = 14.0;
         _font = [NSFont systemFontOfSize:18.0];
         _textStyle = INKTextStylePlain;
+        _textAlignment = NSTextAlignmentLeft;
         _selection = [[NSMutableArray alloc] init];
         _pendingErase = [[NSMutableArray alloc] init];
         _usesPasteboard = YES;
@@ -741,12 +744,108 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
 
 #pragma mark Text editing
 
+- (NSTextView *)textEditor {
+    return self.editor;
+}
+
+- (void)setFont:(NSFont *)font {
+    _font = font ?: [NSFont systemFontOfSize:18.0];
+    [self restyleEditor];
+}
+
+- (void)setColor:(NSColor *)color {
+    _color = [color copy] ?: [NSColor blackColor];
+    [self restyleEditor];
+}
+
+- (void)setTextStyle:(INKTextStyle)textStyle {
+    _textStyle = textStyle;
+    [self restyleEditor];
+}
+
+- (void)setTextAlignment:(NSTextAlignment)textAlignment {
+    _textAlignment = textAlignment;
+    [self restyleEditor];
+}
+
+/// While typing: the field takes the overlay's current text settings, and so will the label.
+- (void)restyleEditor {
+    NSTextView *editor = self.editor;
+    if (!editor) {
+        return;
+    }
+    self.editRestyled = YES;
+    INKText *preview = [self styledCopyOf:self.editedText];
+    editor.font = INKFontWithSize(self.font, MAX(1.0, self.font.pointSize * self.scale));
+    editor.textColor = preview ? [preview glyphColor] : self.color;
+    editor.insertionPointColor = editor.textColor;
+    editor.alignment = self.textAlignment;
+    [self placeEditor];
+    [self setNeedsDisplay:YES];
+}
+
+/// A copy of text with the overlay's current font, colour, style and alignment.
+- (INKText *)styledCopyOf:(INKText *)text {
+    if (!text) {
+        return nil;
+    }
+    INKText *copy = [text copy];
+    copy.font = self.font;
+    copy.color = self.color;
+    copy.style = self.textStyle;
+    copy.alignment = self.textAlignment;
+    [copy fitToText];
+    return copy;
+}
+
+- (void)restyleSelectedTexts:(void (^)(INKText *))change actionName:(NSString *)actionName {
+    if (!change) {
+        return;
+    }
+    [self commitNudge];
+    NSArray *selected = [self.selection copy];
+    NSMutableArray *kept = [[NSMutableArray alloc] init];
+    NSUndoManager *undo = self.inkLayer.undoManager;
+    BOOL grouped = NO;
+    for (id<INKItem> item in selected) {
+        if (![(NSObject *)item isKindOfClass:[INKText class]]) {
+            [kept addObject:item];
+            continue;
+        }
+        if (undo && !grouped) {
+            [undo beginUndoGrouping];
+            grouped = YES;
+        }
+        INKText *restyled = [(INKText *)item copy];
+        change(restyled);
+        [restyled fitToText];
+        [self.inkLayer replaceItem:item withItem:restyled actionName:actionName];
+        [kept addObject:restyled];
+    }
+    if (grouped) {
+        [undo setActionName:actionName ?: @""];
+        [undo endUndoGrouping];
+    }
+    self.selection = kept;
+    [self selectionDidChange];
+    [self setNeedsDisplay:YES];
+}
+
+/// The origin the host allows for a label of size at origin.
+- (NSPoint)constrainedOrigin:(NSPoint)origin size:(NSSize)size {
+    id<INKOverlayViewDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(inkOverlay:constrainTextOrigin:size:)]) {
+        return [delegate inkOverlay:self constrainTextOrigin:origin size:size];
+    }
+    return origin;
+}
+
 - (BOOL)isEditingText {
     return self.editor != nil;
 }
 
 - (NSFont *)editorFontForText:(INKText *)text {
-    NSFont *font = text ? text.font : self.font;
+    NSFont *font = (text && !self.editRestyled) ? text.font : self.font;
     return INKFontWithSize(font, MAX(1.0, font.pointSize * self.scale));
 }
 
@@ -768,7 +867,7 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     editor.font = [self editorFontForText:text];
     editor.textColor = text ? [text glyphColor] : (self.textStyle == INKTextStyleBackground ? [NSColor blackColor] : self.color);
     editor.insertionPointColor = editor.textColor;
-    editor.alignment = text ? text.alignment : NSTextAlignmentLeft;
+    editor.alignment = text ? text.alignment : self.textAlignment;
     editor.string = text ? text.text : @"";
     if (text && text.widthIsFixed) {
         editor.horizontallyResizable = NO;
@@ -779,7 +878,12 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     [self placeEditor];
     [self.window makeFirstResponder:editor];
     [editor selectAll:nil];
+    self.editRestyled = NO;
     [self setNeedsDisplay:YES];
+    id<INKOverlayViewDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(inkOverlay:didBeginEditingText:inEditor:)]) {
+        [delegate inkOverlay:self didBeginEditingText:text inEditor:editor];
+    }
 }
 
 - (void)placeEditor {
@@ -836,17 +940,24 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     [editor removeFromSuperview];
 
     BOOL blank = [[typed stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] length] == 0;
+    BOOL restyled = self.editRestyled;
+    self.editRestyled = NO;
     if (!original) {
         if (!blank) {
             INKText *label = [[INKText alloc] initWithText:typed font:self.font color:self.color origin:origin];
             label.style = self.textStyle;
+            label.alignment = self.textAlignment;
+            [label fitToText];
+            label.origin = [self constrainedOrigin:label.origin size:label.boxSize];
             [self.inkLayer addItem:label actionName:@"Text"];
         }
     } else if (blank) {
         [self.inkLayer removeItems:@[original] actionName:@"Delete Text"];
-    } else if (![typed isEqualToString:original.text]) {
-        INKText *edited = [original copy];
+    } else if (restyled || ![typed isEqualToString:original.text]) {
+        INKText *edited = restyled ? [self styledCopyOf:original] : [original copy];
         edited.text = typed;
+        NSPoint constrained = [self constrainedOrigin:edited.origin size:edited.boxSize];
+        [edited translateBy:NSMakePoint(constrained.x - edited.origin.x, constrained.y - edited.origin.y)];
         [self.inkLayer replaceItem:original withItem:edited actionName:@"Edit Text"];
     }
     if (editorHadFocus && self.tool != INKToolNone) {
@@ -854,6 +965,10 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     }
     self.committingText = NO;
     [self setNeedsDisplay:YES];
+    id<INKOverlayViewDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(inkOverlayDidEndEditingText:)]) {
+        [delegate inkOverlayDidEndEditingText:self];
+    }
 }
 
 #pragma mark Drawing

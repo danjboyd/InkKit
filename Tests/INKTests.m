@@ -1040,6 +1040,77 @@ static void TestUnflippedExport(void) {
     CHECK(top > bottom * 1.5 && top > 5.0, @"text comes out upright: a T's bar is at the top (%g vs %g)", top, bottom);
 }
 
+@interface TextHost : NSObject <INKOverlayViewDelegate>
+@property (nonatomic, assign) NSInteger began, ended;
+@property (nonatomic, strong) NSTextView *editor;
+@property (nonatomic, assign) BOOL beganOnExisting;
+@end
+
+@implementation TextHost
+- (void)inkOverlay:(INKOverlayView *)overlay didBeginEditingText:(INKText *)text inEditor:(NSTextView *)editor {
+    self.began++;
+    self.editor = editor;
+    self.beganOnExisting = text != nil;
+}
+- (void)inkOverlayDidEndEditingText:(INKOverlayView *)overlay {
+    self.ended++;
+}
+- (NSPoint)inkOverlay:(INKOverlayView *)overlay constrainTextOrigin:(NSPoint)origin size:(NSSize)size {
+    // Keep labels inside a 300 × 200 canvas.
+    return NSMakePoint(MAX(0, MIN(origin.x, 300 - size.width)), MAX(0, MIN(origin.y, 200 - size.height)));
+}
+@end
+
+static void TestTextEditingHooks(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    TextHost *host = [[TextHost alloc] init];
+    overlay.delegate = host;
+    overlay.tool = INKToolText;
+    overlay.textAlignment = NSTextAlignmentCenter;
+    [overlay pressAtViewPoint:NSMakePoint(290, 190) clickCount:1 shift:NO];
+    CHECK(host.began == 1 && !host.beganOnExisting && host.editor == overlay.textEditor && overlay.textEditor != nil,
+          @"the host hears typing begin, with the field");
+    overlay.textEditor.string = @"Near the edge";
+    overlay.font = [NSFont systemFontOfSize:30.0]; // the host's text bar, while typing
+    overlay.textStyle = INKTextStyleShadow;
+    CHECK(Near(overlay.textEditor.font.pointSize, 30.0), @"the field takes the new font (%g)", overlay.textEditor.font.pointSize);
+    Grouped(undo, ^{ [overlay endTextEditing]; });
+    CHECK(host.ended == 1 && overlay.textEditor == nil, @"and hears it end");
+    INKText *label = (INKText *)overlay.inkLayer.items.firstObject;
+    CHECK(Near(label.font.pointSize, 30.0) && label.style == INKTextStyleShadow && label.alignment == NSTextAlignmentCenter,
+          @"the label has the settings chosen while typing %@", [label plistRepresentation]);
+    CHECK(NSMaxX(NSMakeRect(label.origin.x, label.origin.y, label.boxSize.width, label.boxSize.height)) <= 300.5 &&
+              label.origin.y + label.boxSize.height <= 200.5,
+          @"the host kept it on the canvas %@ %@", NSStringFromPoint(label.origin), NSStringFromSize(label.boxSize));
+
+    // Restyling an existing label while typing in it, without changing its words.
+    NSPoint onLabel = [overlay viewPointForWorldPoint:NSMakePoint(NSMidX([label textBounds]), NSMidY([label textBounds]))];
+    [overlay pressAtViewPoint:onLabel clickCount:1 shift:NO];
+    CHECK(host.began == 2 && host.beganOnExisting, @"editing an existing label");
+    overlay.color = [NSColor colorWithDeviceRed:0 green:0 blue:1 alpha:1];
+    Grouped(undo, ^{ [overlay endTextEditing]; });
+    INKText *recoloured = (INKText *)overlay.inkLayer.items.firstObject;
+    CHECK(recoloured != label && Near(INKDeviceRGBColor(recoloured.color).blueComponent, 1.0) &&
+              [recoloured.text isEqualToString:@"Near the edge"],
+          @"a restyle alone replaces the label");
+    [undo undo];
+    CHECK(overlay.inkLayer.items.firstObject == label, @"as one undo step");
+
+    // Restyling selected labels.
+    overlay.tool = INKToolSelect;
+    INKStroke *pen = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:2.0];
+    [pen addPoint:NSMakePoint(5, 5)];
+    Grouped(undo, ^{ [overlay.inkLayer addItem:pen actionName:nil]; });
+    [overlay selectItems:overlay.inkLayer.items];
+    Grouped(undo, ^{ [overlay restyleSelectedTexts:^(INKText *text) { text.style = INKTextStyleOutline; } actionName:@"Outline"]; });
+    INKText *outlined = (INKText *)overlay.inkLayer.items.firstObject;
+    CHECK(outlined.style == INKTextStyleOutline && overlay.inkLayer.items.lastObject == pen, @"selected labels restyle; strokes stay");
+    CHECK(overlay.selectedItems.count == 2 && [overlay.selectedItems containsObject:outlined], @"the selection follows the new labels");
+    [undo undo];
+    CHECK(((INKText *)overlay.inkLayer.items.firstObject).style == INKTextStyleShadow, @"one undo restores them");
+}
+
 static void TestOverlayRendering(void) {
     INKOverlayView *overlay = MakeOverlay();
     INKStroke *stroke = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:6.0];
@@ -1121,6 +1192,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestOverlayPointers);
         RUN(TestCustomItemKinds);
         RUN(TestUnflippedExport);
+        RUN(TestTextEditingHooks);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }
     return gFailures == 0 ? 0 : 1;

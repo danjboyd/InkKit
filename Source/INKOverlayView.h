@@ -52,6 +52,15 @@ INK_EXPORT NSString * const INKOverlayToolDidChangeNotification;
 /// After the tool changes, including Esc dropping back to INKToolNone.
 - (void)inkOverlay:(INKOverlayView *)overlay didChangeTool:(INKTool)tool;
 - (void)inkOverlayDidChangeSelection:(INKOverlayView *)overlay;
+/// Typing has started in editor: on text, or on a new label when text is nil. A host's text bar can
+/// show here; while typing, setting the overlay's font, color, textStyle or textAlignment restyles
+/// the label being typed.
+- (void)inkOverlay:(INKOverlayView *)overlay didBeginEditingText:(nullable INKText *)text inEditor:(NSTextView *)editor;
+/// Typing has finished (the label is committed, or dropped if it was emptied).
+- (void)inkOverlayDidEndEditingText:(INKOverlayView *)overlay;
+/// Where a label being committed may sit: return origin, or moved (to keep labels on the canvas).
+/// size is the label's box, world units.
+- (NSPoint)inkOverlay:(INKOverlayView *)overlay constrainTextOrigin:(NSPoint)origin size:(NSSize)size;
 @end
 
 /// A transparent view that draws an INKLayer over a zoomable, pannable canvas and lets the user
@@ -87,9 +96,12 @@ INK_EXPORT NSString * const INKOverlayToolDidChangeNotification;
 @property (nonatomic, assign) CGFloat lineWidth;
 /// Highlighter width, in world units.
 @property (nonatomic, assign) CGFloat highlighterWidth;
-/// New labels' font, at scale 1 (world units).
+/// New labels' font, at scale 1 (world units). Setting it, color, textStyle or textAlignment while a
+/// label is being typed restyles that label too.
 @property (nonatomic, strong) NSFont *font;
 @property (nonatomic, assign) INKTextStyle textStyle;
+/// New labels' alignment. Left by default.
+@property (nonatomic, assign) NSTextAlignment textAlignment;
 /// Arrows and rectangles get a white edge (INKStroke.outlined). Off by default.
 @property (nonatomic, assign) BOOL outlinesShapes;
 
@@ -127,6 +139,10 @@ INK_EXPORT NSString * const INKPasteboardType;
 /// Finishes a burst of nudges now. Any other press, key or tool change does this; call it
 /// before saving the layer.
 - (void)commitNudge;
+/// Restyles the selected labels as one undo step: change gets a copy of each to alter.
+- (void)restyleSelectedTexts:(void (^)(INKText *text))change actionName:(nullable NSString *)actionName;
+/// The field a label is being typed in, or nil.
+@property (nonatomic, readonly, nullable) NSTextView *textEditor;
 /// YES while a label is being typed.
 @property (nonatomic, readonly, getter=isEditingText) BOOL editingText;
 /// Finishes typing a label (as clicking away does).

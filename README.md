@@ -50,6 +50,15 @@ NSDictionary *plist = [ink.inkLayer plistRepresentation];
   - **Esc** finishes any typing, clears the selection, drops back to `INKToolNone`, and hands first responder back to `returnResponder` (by default, the superview).
   - **Select tool keys:** Delete removes the selection. Arrow keys nudge it 1 screen point, or 10 with Shift. Cmd+A or Ctrl+A selects everything. Cmd/Ctrl+C, X and V copy, cut and paste the selection: the copy goes on top, 10 screen points down and right, as one undo step. `-selectAll:`, `-copy:`, `-cut:` and `-paste:` do the same for an Edit menu. Copied ink travels as `INKPasteboardType` (the items' plist forms), so it pastes from one table into another.
 
+**Labels.**
+- **Callout pointers:** `-setPointer:forText:` adds or removes a pointer from a label to a spot. With the select tool, drag the handle on its tip to aim it.
+- **Your own text bar:** the delegate hears `inkOverlay:didBeginEditingText:inEditor:` and `inkOverlayDidEndEditingText:`.
+  - While a label is being typed, setting the overlay's `font`, `color`, `textStyle` or `textAlignment` restyles it.
+  - `-restyleSelectedTexts:actionName:` changes the selected labels as one undo step.
+  - `inkOverlay:constrainTextOrigin:size:` lets you keep labels on the canvas.
+
+**Export.** `-[INKLayer drawUnflippedWithHeight:scale:]` draws the ink into an unflipped context, such as a bitmap for an exported image, with text upright.
+
 **Undo.**
 - Every change made through `INKLayer` registers its inverse with the layer's `undoManager`.
 - A drag counts as one undo step: a pen stroke, an eraser pass, or a move.

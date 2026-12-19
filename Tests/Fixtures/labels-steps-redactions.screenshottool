@@ -1,0 +1,185 @@
+{
+  "format": "screenshottool-project",
+  "version": 1,
+  "imageSize": [
+    640,
+    400
+  ],
+  "strokes": [
+    {
+      "type": 0,
+      "color": "0.910000,0.220000,0.310000,1.000000",
+      "lineWidth": 4,
+      "points": [
+        [
+          20,
+          30
+        ],
+        [
+          24,
+          33
+        ],
+        [
+          31,
+          40
+        ],
+        [
+          45,
+          52
+        ]
+      ]
+    },
+    {
+      "type": 1,
+      "color": "1.000000,0.850000,0.000000,1.000000",
+      "lineWidth": 18,
+      "points": [
+        [
+          60,
+          200
+        ],
+        [
+          260,
+          200
+        ]
+      ]
+    },
+    {
+      "type": 4,
+      "color": "0.000000,0.400000,1.000000,1.000000",
+      "lineWidth": 3,
+      "points": [
+        [
+          300,
+          60
+        ]
+      ],
+      "number": 1
+    },
+    {
+      "type": 5,
+      "color": "0.000000,0.000000,0.000000,1.000000",
+      "lineWidth": 1,
+      "points": [
+        [
+          400,
+          100
+        ],
+        [
+          560,
+          160
+        ]
+      ]
+    },
+    {
+      "type": 4,
+      "color": "0.000000,0.400000,1.000000,1.000000",
+      "lineWidth": 3,
+      "points": [
+        [
+          330,
+          90
+        ]
+      ],
+      "number": 2
+    },
+    {
+      "type": 3,
+      "color": "0.910000,0.220000,0.310000,1.000000",
+      "lineWidth": 3,
+      "points": [
+        [
+          100,
+          250
+        ],
+        [
+          300,
+          330
+        ]
+      ]
+    },
+    {
+      "type": 2,
+      "color": "0.910000,0.220000,0.310000,1.000000",
+      "lineWidth": 4,
+      "points": [
+        [
+          500,
+          350
+        ],
+        [
+          420,
+          260
+        ]
+      ]
+    }
+  ],
+  "texts": [
+    {
+      "text": "Look here",
+      "fontName": "Helvetica-Bold",
+      "fontSize": 22,
+      "color": "0.000000,0.400000,1.000000,1.000000",
+      "origin": [
+        120,
+        80
+      ],
+      "boxSize": [
+        150,
+        30
+      ],
+      "widthIsFixed": true,
+      "style": 3,
+      "alignment": 1,
+      "hasPointer": true,
+      "pointerTarget": [
+        60,
+        200
+      ]
+    },
+    {
+      "text": "Pointer switched off\nkeeps its target",
+      "fontName": "Helvetica",
+      "fontSize": 16,
+      "color": "1.000000,1.000000,1.000000,1.000000",
+      "origin": [
+        380,
+        20
+      ],
+      "boxSize": [
+        220,
+        44
+      ],
+      "widthIsFixed": true,
+      "style": 2,
+      "alignment": 0,
+      "hasPointer": false,
+      "pointerTarget": [
+        450,
+        130
+      ]
+    },
+    {
+      "text": "Grows with its text",
+      "fontName": "Helvetica",
+      "fontSize": 18,
+      "color": "0.000000,0.000000,0.000000,1.000000",
+      "origin": [
+        20,
+        350
+      ],
+      "boxSize": [
+        170,
+        24
+      ],
+      "widthIsFixed": false,
+      "style": 1,
+      "alignment": 2,
+      "hasPointer": false,
+      "pointerTarget": [
+        0,
+        0
+      ]
+    }
+  ]
+}

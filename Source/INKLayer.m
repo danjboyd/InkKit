@@ -22,11 +22,14 @@
 #import "INKLayer.h"
 #import "INKStroke.h"
 #import "INKText.h"
+#import "INKSupport.h"
 
 NSString * const INKLayerDidChangeNotification = @"INKLayerDidChangeNotification";
 const NSInteger INKLayerFormatVersion = 1;
 static NSString * const INKLayerFormatName = @"InkKit";
 static NSString * const INKErrorDomain = @"InkKit";
+static NSString * const INKPreservedKind = @"preserved";
+static NSString * const INKScreenshotToolStrokeKindPrefix = @"screenshottool-stroke-";
 
 @interface INKLayer ()
 @property (nonatomic, strong) NSMutableArray<id<INKItem>> *mutableItems;
@@ -293,7 +296,7 @@ static NSMutableDictionary<NSString *, Class> *INKRegisteredKinds(void) {
 }
 
 + (void)registerItemClass:(Class<INKItemReading>)itemClass forKind:(NSString *)kind {
-    if (kind.length == 0 || [kind isEqual:@"stroke"] || [kind isEqual:@"text"]) {
+    if (kind.length == 0 || [kind isEqual:@"stroke"] || [kind isEqual:@"text"] || [kind isEqual:INKPreservedKind]) {
         return;
     }
     @synchronized (self) {
@@ -315,6 +318,9 @@ static NSMutableDictionary<NSString *, Class> *INKRegisteredKinds(void) {
     }
     if ([kind isEqual:@"text"]) {
         return [INKText textWithPlistRepresentation:dictionary];
+    }
+    if ([kind isEqual:INKPreservedKind]) {
+        return [INKPreservedItem itemWithPlistRepresentation:dictionary];
     }
     if ([kind isKindOfClass:[NSString class]]) {
         Class registered = nil;
@@ -361,13 +367,58 @@ static NSMutableDictionary<NSString *, Class> *INKRegisteredKinds(void) {
             if (![entry isKindOfClass:[NSDictionary class]] || entry[@"kind"]) {
                 continue;
             }
-            id<INKItem> item = [self itemWithPlistRepresentation:entry];
-            if (item) {
-                [items addObject:item];
+            id<INKItem> item = nil;
+            id type = entry[@"type"];
+            if ([key isEqual:@"strokes"] && [type isKindOfClass:[NSNumber class]] &&
+                ([type integerValue] < INKStrokeTypePen || [type integerValue] > INKStrokeTypeRectangle)) {
+                // A step or a redaction: the host's class if it registered one.
+                NSMutableDictionary *tagged = [entry mutableCopy];
+                tagged[@"kind"] = [NSString stringWithFormat:@"%@%ld", INKScreenshotToolStrokeKindPrefix, (long)[type integerValue]];
+                item = [self itemWithPlistRepresentation:tagged];
+            } else {
+                item = [self itemWithPlistRepresentation:entry];
             }
+            [items addObject:item ?: [[INKPreservedItem alloc] initWithEntry:entry listName:key]];
         }
     }
     return [[self alloc] initWithItems:items];
+}
+
+- (NSDictionary *)screenshotToolProjectWithImageData:(NSData *)imageData imageSize:(NSSize)imageSize {
+    NSMutableArray *strokes = [[NSMutableArray alloc] init];
+    NSMutableArray *texts = [[NSMutableArray alloc] init];
+    for (id<INKItem> item in self.mutableItems) {
+        if ([(NSObject *)item isKindOfClass:[INKPreservedItem class]]) {
+            INKPreservedItem *kept = (INKPreservedItem *)item;
+            [([kept.listName isEqual:@"texts"] ? texts : strokes) addObject:kept.entry];
+            continue;
+        }
+        NSMutableDictionary *entry = [[item plistRepresentation] mutableCopy];
+        id kind = entry[@"kind"];
+        [entry removeObjectForKey:@"kind"];
+        if ([(NSObject *)item isKindOfClass:[INKText class]]) {
+            // ScreenshotTool always writes the pointer, and keeps its target while it's switched off.
+            INKText *label = (INKText *)item;
+            entry[@"hasPointer"] = @(label.hasPointer);
+            entry[@"pointerTarget"] = INKPairFromPoint(label.pointerTarget);
+            [texts addObject:entry];
+        } else if ([kind isEqual:@"stroke"]) {
+            [strokes addObject:entry];
+        } else if ([kind isKindOfClass:[NSString class]] && [kind hasPrefix:@"screenshottool-"]) {
+            [([kind hasPrefix:@"screenshottool-text"] ? texts : strokes) addObject:entry];
+        }
+    }
+    NSMutableDictionary *project = [@{ @"format": @"screenshottool-project",
+                                       @"version": @1,
+                                       @"strokes": strokes,
+                                       @"texts": texts } mutableCopy];
+    if (imageData) {
+        project[@"image"] = [imageData base64EncodedStringWithOptions:0];
+    }
+    if (imageData || imageSize.width > 0 || imageSize.height > 0) {
+        project[@"imageSize"] = @[@(imageSize.width), @(imageSize.height)];
+    }
+    return project;
 }
 
 static NSError *INKError(NSInteger code, NSString *message) {
@@ -404,6 +455,73 @@ static NSError *INKError(NSInteger code, NSString *message) {
         }
     }
     return [[self alloc] initWithItems:items];
+}
+
+@end
+
+#pragma mark - Preserved entries
+
+@implementation INKPreservedItem
+
+- (instancetype)initWithEntry:(NSDictionary *)entry listName:(NSString *)listName {
+    self = [super init];
+    if (self) {
+        _entry = [entry copy] ?: @{};
+        _listName = [listName copy] ?: @"strokes";
+    }
+    return self;
+}
+
+- (id)copyWithZone:(NSZone *)zone {
+    return [[[self class] allocWithZone:zone] initWithEntry:self.entry listName:self.listName];
+}
+
+- (NSRect)bounds {
+    return NSZeroRect; // nothing drawn, so nothing to select or redraw
+}
+
+- (BOOL)containsPoint:(NSPoint)point tolerance:(CGFloat)tolerance {
+    return NO;
+}
+
+- (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity {
+}
+
+static id INKMovedPair(id pair, NSPoint delta) {
+    NSPoint invalid = NSMakePoint(NAN, NAN);
+    NSPoint p = INKPointFromPair(pair, invalid);
+    return p.x == p.x ? INKPairFromPoint(NSMakePoint(p.x + delta.x, p.y + delta.y)) : pair;
+}
+
+- (void)translateBy:(NSPoint)delta {
+    NSMutableDictionary *moved = [self.entry mutableCopy];
+    id points = moved[@"points"];
+    if ([points isKindOfClass:[NSArray class]]) {
+        NSMutableArray *shifted = [[NSMutableArray alloc] initWithCapacity:[points count]];
+        for (id pair in points) {
+            [shifted addObject:INKMovedPair(pair, delta)];
+        }
+        moved[@"points"] = shifted;
+    }
+    for (NSString *key in @[@"origin", @"pointerTarget"]) {
+        if (moved[key]) {
+            moved[key] = INKMovedPair(moved[key], delta);
+        }
+    }
+    _entry = [moved copy];
+}
+
+- (NSDictionary *)plistRepresentation {
+    return @{ @"kind": INKPreservedKind, @"list": self.listName, @"entry": self.entry };
+}
+
++ (id<INKItem>)itemWithPlistRepresentation:(NSDictionary *)dictionary {
+    id entry = dictionary[@"entry"];
+    id list = dictionary[@"list"];
+    if (![entry isKindOfClass:[NSDictionary class]]) {
+        return nil;
+    }
+    return [[self alloc] initWithEntry:entry listName:([list isEqual:@"texts"] ? @"texts" : @"strokes")];
 }
 
 @end

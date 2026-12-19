@@ -89,9 +89,21 @@ INK_EXPORT const NSInteger INKLayerFormatVersion;
 
 /// The ink of a ScreenshotTool project file's dictionary ({"format": "screenshottool-project",
 /// "version": 1, "strokes": [...], "texts": [...]}): pens, highlighters, arrows, rectangles and
-/// texts with their callout pointers, texts on top. Steps and redactions aren't InkKit's and are left out;
-/// the image is the host's. Errors as +layerWithPlistRepresentation:error:.
+/// texts with their callout pointers, texts on top. The image is the host's. Errors as
+/// +layerWithPlistRepresentation:error:.
+///
+/// Entries InkKit doesn't draw (ScreenshotTool's numbered steps, type 4, and redactions, type 5)
+/// are read by the class registered for kind "screenshottool-stroke-<type>" if there is one, and
+/// are otherwise kept in place as INKPreservedItems, so that loading and saving loses nothing.
 + (nullable instancetype)layerWithScreenshotToolProject:(id)project error:(NSError **)error;
+
+/// The layer as a ScreenshotTool project file's dictionary, the reverse of
+/// +layerWithScreenshotToolProject:error:. Texts go in "texts" and everything else in "strokes",
+/// each in layer order, in ScreenshotTool's form (no "kind"; labels always carry "hasPointer" and
+/// "pointerTarget"). imageData is the host's PNG, saved base64 under "image" (nil leaves it out);
+/// imageSize goes under "imageSize" unless both are empty. Items of a registered kind are saved with their kind removed when it starts with
+/// "screenshottool-"; other kinds that ScreenshotTool can't read are left out.
+- (NSDictionary *)screenshotToolProjectWithImageData:(nullable NSData *)imageData imageSize:(NSSize)imageSize;
 
 /// Reads saved items of kind with itemClass, for every layer in the process. "stroke" and "text"
 /// are InkKit's and can't be replaced; nil unregisters. Register before reading layers (at launch).
@@ -100,6 +112,18 @@ INK_EXPORT const NSInteger INKLayerFormatVersion;
 /// An item from its plist form, or nil. ScreenshotTool's stroke and text forms (no "kind") read too.
 + (nullable id<INKItem>)itemWithPlistRepresentation:(NSDictionary *)dictionary;
 
+@end
+
+/// A saved entry InkKit can't draw, kept in its place on the layer so that saving gives it back
+/// unchanged (a ScreenshotTool step or redaction, when the host hasn't registered a class for it).
+/// It draws nothing and is never hit, selected or erased; -translateBy: moves its "points" and
+/// "pointerTarget", so a crop that moves every item keeps it lined up with the rest.
+@interface INKPreservedItem : NSObject <INKItemReading>
+/// The entry as it was read, moved by any -translateBy:.
+@property (nonatomic, copy, readonly) NSDictionary *entry;
+/// The project list it came from ("strokes" or "texts").
+@property (nonatomic, copy, readonly) NSString *listName;
+- (instancetype)initWithEntry:(NSDictionary *)entry listName:(NSString *)listName;
 @end
 
 NS_ASSUME_NONNULL_END

@@ -256,7 +256,13 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     if (self.tool != INKToolSelect) {
         self.tool = INKToolSelect;
     }
-    [self selectItems:self.inkLayer.items];
+    NSMutableArray *selectable = [[NSMutableArray alloc] init];
+    for (id<INKItem> item in self.inkLayer.items) {
+        if (![(NSObject *)item isKindOfClass:[INKPreservedItem class]]) {
+            [selectable addObject:item];
+        }
+    }
+    [self selectItems:selectable];
 }
 
 - (void)nudgeSelectionByViewDelta:(NSPoint)delta {

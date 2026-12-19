@@ -761,8 +761,11 @@ static void TestScreenshotToolProject(void) {
     };
     NSError *error = nil;
     INKLayer *layer = [INKLayer layerWithScreenshotToolProject:project error:&error];
-    CHECK(layer.items.count == 2, @"a pen and a label; the step and the redaction stay ScreenshotTool's (%lu, %@)",
+    CHECK(layer.items.count == 4, @"a pen, a step and a redaction kept as they were, and a label (%lu, %@)",
           (unsigned long)layer.items.count, error);
+    CHECK([(NSObject *)layer.items[1] isKindOfClass:[INKPreservedItem class]] &&
+              [(NSObject *)layer.items[2] isKindOfClass:[INKPreservedItem class]],
+          @"the step and the redaction are kept in place, not drawn");
     INKText *label = (INKText *)layer.items.lastObject;
     CHECK([(NSObject *)label isKindOfClass:[INKText class]], @"texts on top");
     if ([(NSObject *)label isKindOfClass:[INKText class]]) {
@@ -781,6 +784,152 @@ static void TestScreenshotToolProject(void) {
           @"a newer project is refused");
     CHECK([INKLayer layerWithScreenshotToolProject:@{ @"format": @"screenshottool-project", @"version": @1 } error:NULL].items.count == 0,
           @"a project with no markup is an empty layer");
+}
+
+/// A ScreenshotTool numbered step as ScreenshotTool would register it: its own saved form plus a kind.
+@interface SCTStep : NSObject <INKItemReading>
+@property (nonatomic, copy) NSDictionary *saved;
+@end
+
+@implementation SCTStep
+- (NSRect)bounds { NSPoint p = INKPointFromPair([self.saved[@"points"] firstObject], NSZeroPoint); return NSMakeRect(p.x - 12, p.y - 12, 24, 24); }
+- (BOOL)containsPoint:(NSPoint)point tolerance:(CGFloat)tolerance { return NSPointInRect(point, NSInsetRect([self bounds], -tolerance, -tolerance)); }
+- (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity {}
+- (void)translateBy:(NSPoint)delta {}
+- (NSDictionary *)plistRepresentation {
+    NSMutableDictionary *plist = [self.saved mutableCopy];
+    plist[@"kind"] = @"screenshottool-stroke-4";
+    return plist;
+}
+- (id)copyWithZone:(NSZone *)zone { SCTStep *copy = [[SCTStep alloc] init]; copy.saved = self.saved; return copy; }
++ (id<INKItem>)itemWithPlistRepresentation:(NSDictionary *)dictionary {
+    SCTStep *step = [[SCTStep alloc] init];
+    NSMutableDictionary *saved = [dictionary mutableCopy];
+    [saved removeObjectForKey:@"kind"];
+    step.saved = saved;
+    return step;
+}
+@end
+
+static NSDictionary *LoadFixture(NSString *name) {
+    NSString *path = [@"Tests/Fixtures" stringByAppendingPathComponent:name];
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    id project = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+    CHECK([project isKindOfClass:[NSDictionary class]], @"fixture %@ reads (run the tests from the repository root)", path);
+    return [project isKindOfClass:[NSDictionary class]] ? project : nil;
+}
+
+/// The project's entries compared as ScreenshotTool reads them. A label's box is measured again on
+/// load (ScreenshotTool does the same), so only a fixed width is compared; so
+/// is the font name when that font isn't installed here, since both programs then use the system font.
+static NSArray *Comparable(NSArray *entries) {
+    NSMutableArray *result = [[NSMutableArray alloc] init];
+    for (NSDictionary *entry in entries) {
+        NSMutableDictionary *copy = [entry mutableCopy];
+        if (copy[@"text"]) {
+            // Heights are always measured; a fixed width is kept.
+            id box = copy[@"boxSize"];
+            [copy removeObjectForKey:@"boxSize"];
+            if ([copy[@"widthIsFixed"] boolValue] && [box isKindOfClass:[NSArray class]] && [box count] == 2) {
+                copy[@"boxWidth"] = box[0];
+            }
+        }
+        if ([copy[@"fontName"] isKindOfClass:[NSString class]] && !INKFontNamed(copy[@"fontName"], 12.0)) {
+            [copy removeObjectForKey:@"fontName"];
+        }
+        [result addObject:copy];
+    }
+    return result;
+}
+
+#if GNUSTEP
+#define INK_JSON_UNSORTED YES // GNUstep has no sorted-keys option; the object checks above still hold
+#else
+#define INK_JSON_UNSORTED NO
+#endif
+
+static NSData *SortedJSON(id object) {
+    NSJSONWritingOptions options = 0;
+#if !GNUSTEP
+    options = NSJSONWritingSortedKeys;
+#endif
+    return [NSJSONSerialization dataWithJSONObject:object options:options error:NULL];
+}
+
+static void TestScreenshotToolProjectRoundTrip(void) {
+    for (NSString *name in @[@"redaction-sample.screenshottool", @"labels-steps-redactions.screenshottool"]) {
+        NSDictionary *project = LoadFixture(name);
+        if (!project) {
+            continue;
+        }
+        NSError *error = nil;
+        INKLayer *layer = [INKLayer layerWithScreenshotToolProject:project error:&error];
+        NSUInteger expected = [project[@"strokes"] count] + [project[@"texts"] count];
+        CHECK(layer.items.count == expected, @"%@: every entry is on the layer (%lu of %lu, %@)", name,
+              (unsigned long)layer.items.count, (unsigned long)expected, error);
+
+        NSData *png = [[NSData alloc] initWithBase64EncodedString:(project[@"image"] ?: @"") options:0];
+        NSArray *size = project[@"imageSize"];
+        NSDictionary *saved = [layer screenshotToolProjectWithImageData:(png.length ? png : nil)
+                                                              imageSize:NSMakeSize([size[0] doubleValue], [size[1] doubleValue])];
+        CHECK([saved[@"format"] isEqual:@"screenshottool-project"] && [saved[@"version"] isEqual:@1], @"%@: format and version", name);
+        CHECK(png.length == 0 || [saved[@"image"] isEqual:project[@"image"]], @"%@: the image comes back unchanged", name);
+        CHECK([saved[@"imageSize"] isEqual:project[@"imageSize"]], @"%@: image size", name);
+        CHECK([saved[@"strokes"] isEqual:project[@"strokes"]], @"%@: strokes, steps and redactions come back unchanged and in order\n%@\n%@",
+              name, saved[@"strokes"], project[@"strokes"]);
+        CHECK([Comparable(saved[@"texts"]) isEqual:Comparable(project[@"texts"])], @"%@: labels come back unchanged\n%@\n%@",
+              name, saved[@"texts"], project[@"texts"]);
+        // What ScreenshotTool would write on this machine from the same project: same bytes.
+        NSMutableDictionary *reference = [project mutableCopy];
+        NSMutableDictionary *mine = [saved mutableCopy];
+        reference[@"texts"] = Comparable(project[@"texts"]);
+        mine[@"texts"] = Comparable(saved[@"texts"]);
+        CHECK([SortedJSON(mine) isEqual:SortedJSON(reference)] || INK_JSON_UNSORTED, @"%@: saved bytes match", name);
+
+        // Load, save, load, save: stable.
+        INKLayer *again = [INKLayer layerWithScreenshotToolProject:saved error:NULL];
+        NSDictionary *savedAgain = [again screenshotToolProjectWithImageData:(png.length ? png : nil)
+                                                                   imageSize:NSMakeSize([size[0] doubleValue], [size[1] doubleValue])];
+        CHECK([savedAgain isEqual:saved], @"%@: a second load and save changes nothing", name);
+    }
+}
+
+static void TestPreservedItems(void) {
+    NSDictionary *step = @{ @"type": @4, @"color": @"0,0,0,1", @"lineWidth": @3, @"points": @[@[@50, @60]], @"number": @1 };
+    NSDictionary *project = @{ @"format": @"screenshottool-project", @"version": @1,
+                               @"strokes": @[ @{ @"type": @3, @"color": @"0,0,0,1", @"lineWidth": @3, @"points": @[@[@40, @40], @[@80, @80]] }, step ] };
+    INKLayer *layer = [INKLayer layerWithScreenshotToolProject:project error:NULL];
+    INKPreservedItem *kept = (INKPreservedItem *)layer.items.lastObject;
+    CHECK([kept isKindOfClass:[INKPreservedItem class]] && [kept.entry isEqual:step] && [kept.listName isEqual:@"strokes"],
+          @"a step with no registered class is kept as it was");
+    CHECK([layer itemAtPoint:NSMakePoint(50, 60) tolerance:10] != kept && [layer itemsInRect:NSMakeRect(0, 0, 500, 500)].count == 1,
+          @"a kept entry is never hit or caught by a drag-select");
+    CHECK(NSEqualRects([layer bounds], [layer.items.firstObject bounds]), @"a kept entry adds nothing to the layer's bounds");
+
+    [layer moveItems:layer.items by:NSMakePoint(-10, -20) actionName:nil];
+    CHECK([kept.entry[@"points"] isEqual:@[@[@40, @40]]], @"a crop moves a kept entry with the rest (%@)", kept.entry[@"points"]);
+
+    INKLayer *copied = [INKLayer layerWithPlistRepresentation:[layer plistRepresentation] error:NULL];
+    CHECK([[copied.items.lastObject plistRepresentation] isEqual:[kept plistRepresentation]], @"kept entries survive InkKit's own saved form");
+
+    INKOverlayView *overlay = [[INKOverlayView alloc] initWithFrame:NSMakeRect(0, 0, 300, 300)];
+    overlay.inkLayer = layer;
+    [overlay selectAll:nil];
+    CHECK(overlay.selectedItems.count == 1, @"select all leaves out kept entries (%lu)", (unsigned long)overlay.selectedItems.count);
+}
+
+static void TestRegisteredScreenshotToolSteps(void) {
+    [INKLayer registerItemClass:[SCTStep class] forKind:@"screenshottool-stroke-4"];
+    NSDictionary *project = @{ @"format": @"screenshottool-project", @"version": @1,
+                               @"strokes": @[ @{ @"type": @4, @"color": @"0,0,0,1", @"lineWidth": @3, @"points": @[@[@5, @6]], @"number": @1 } ] };
+    INKLayer *layer = [INKLayer layerWithScreenshotToolProject:project error:NULL];
+    CHECK([(NSObject *)layer.items.firstObject isKindOfClass:[SCTStep class]], @"a step reads with the host's registered class");
+    NSDictionary *saved = [layer screenshotToolProjectWithImageData:nil imageSize:NSZeroSize];
+    CHECK([saved[@"strokes"] count] == 1 && saved[@"strokes"][0][@"kind"] == nil && saved[@"image"] == nil && saved[@"imageSize"] == nil,
+          @"its kind is dropped on save, and no image means no image keys (%@)", saved);
+    [INKLayer registerItemClass:nil forKind:@"screenshottool-stroke-4"];
+    CHECK([(NSObject *)[INKLayer layerWithScreenshotToolProject:project error:NULL].items.firstObject isKindOfClass:[INKPreservedItem class]],
+          @"unregistered, it's kept again");
 }
 
 /// The view's own pixels: its -drawRect: into a cleared bitmap, flipped as the view is. No window
@@ -1188,6 +1337,9 @@ int main(int argc, const char *argv[]) {
         RUN(TestNudgeAndSelectAll);
         RUN(TestCopyPaste);
         RUN(TestScreenshotToolProject);
+        RUN(TestScreenshotToolProjectRoundTrip);
+        RUN(TestPreservedItems);
+        RUN(TestRegisteredScreenshotToolSteps);
         RUN(TestCalloutPointers);
         RUN(TestOverlayPointers);
         RUN(TestCustomItemKinds);

@@ -18,6 +18,8 @@ Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Befo
   - Pixel tests cover the outline, the arrowhead and the highlighter's alpha.
 - **Accessibility:** on macOS, VoiceOver sees each item as its own element, with a description, a frame and a press that selects it. Items can describe themselves with `-inkDescription`; `+[INKOverlayView descriptionForItem:]` gives the description.
 - **Undo names:** the new delegate method `inkOverlay:actionNameForChange:items:` lets a host name every undo step the overlay makes, so ScreenshotTool can keep "Draw Stroke", "Erase Stroke" and "Insert Text". Return nil to keep InkKit's name.
+- **Example:** `Examples/INKStepItem`, ScreenshotTool's numbered step as a custom item kind. ScreenshotTool's step tool will start from this prototype after its switch-over; InkDemo registers it.
+- **Export:** strokes map their points into an unflipped context, as ScreenshotTool's export does, instead of drawing through a flip transform.
 - **Behaviour change:** `+layerWithScreenshotToolProject:error:` now returns steps and redactions on the layer, as `INKPreservedItem`s or your registered class, where v0.2.0 left them out. Select-all skips preserved items.
 
 ## v0.2.0 (2026-12-19, 08b3a53)

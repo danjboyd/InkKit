@@ -24,6 +24,7 @@
 
 #import <AppKit/AppKit.h>
 #import "InkKit.h"
+#import "INKStepItem.h"
 
 static NSInteger gChecks = 0;
 static NSInteger gFailures = 0;
@@ -1368,6 +1369,39 @@ static void TestHostActionNames(void) {
     CHECK([undo.undoActionName isEqualToString:@"Pen"], @"nil keeps InkKit's name (%@)", undo.undoActionName);
 }
 
+static void TestStepItemExample(void) {
+    [INKLayer registerItemClass:[INKStepItem class] forKind:INKStepItemKind];
+    NSDictionary *project = LoadFixture(@"labels-steps-redactions.screenshottool");
+    INKLayer *layer = project ? [INKLayer layerWithScreenshotToolProject:project error:NULL] : nil;
+    NSMutableArray<INKStepItem *> *steps = [[NSMutableArray alloc] init];
+    for (id<INKItem> item in layer.items) {
+        if ([(NSObject *)item isKindOfClass:[INKStepItem class]]) {
+            [steps addObject:(INKStepItem *)item];
+        }
+    }
+    CHECK(steps.count == 2 && steps[0].number == 1 && steps[1].number == 2 && NSEqualPoints(steps[0].center, NSMakePoint(300, 60)),
+          @"the fixture's steps read as INKStepItems (%lu)", (unsigned long)steps.count);
+    NSDictionary *saved = [layer screenshotToolProjectWithImageData:nil imageSize:NSMakeSize(640, 400)];
+    CHECK([saved[@"strokes"] isEqual:project[@"strokes"]], @"and save back unchanged, in place\n%@", saved[@"strokes"]);
+    CHECK([[INKOverlayView descriptionForItem:steps.firstObject] isEqualToString:@"Step 1"], @"a step describes itself");
+
+    if (steps.count == 2) {
+        INKStepItem *step = steps[0];
+        CHECK(Near([step diameter], 26) && [step containsPoint:NSMakePoint(313, 60) tolerance:0] &&
+                  ![step containsPoint:NSMakePoint(318, 60) tolerance:0],
+              @"disc 26 across for width 3, hit within the disc and its ring");
+        INKLayer *alone = [[INKLayer alloc] initWithItems:@[step]];
+        NSSize size = NSMakeSize(640, 400);
+        NSBitmapImageRep *rep = RenderUnflipped(alone, size);
+        NSColor *disc = DevicePixel(rep, size, 300 - 9, 60);
+        CHECK(disc.alphaComponent > 0.9 && disc.blueComponent > 0.9 && disc.redComponent < 0.1,
+              @"the disc in its colour, where it is (%@)", disc);
+        CHECK(IsWhite(DevicePixel(rep, size, 300 - 14, 60)), @"a white ring round it (%@)", DevicePixel(rep, size, 300 - 14, 60));
+        CHECK(DevicePixel(rep, size, 300, 60 - 24).alphaComponent < 0.05, @"nothing well outside it");
+    }
+    [INKLayer registerItemClass:nil forKind:INKStepItemKind];
+}
+
 @interface TextHost : NSObject <INKOverlayViewDelegate>
 @property (nonatomic, assign) NSInteger began, ended;
 @property (nonatomic, strong) NSTextView *editor;
@@ -1527,6 +1561,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestScreenshotToolWrappedLabel);
         RUN(TestAccessibility);
         RUN(TestHostActionNames);
+        RUN(TestStepItemExample);
         RUN(TestTextEditingHooks);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }

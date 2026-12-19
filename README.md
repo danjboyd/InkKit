@@ -87,6 +87,7 @@ NSDictionary *plist = [ink.inkLayer plistRepresentation];
   - `+layerWithScreenshotToolProject:error:` reads a project file's dictionary. `-screenshotToolProjectWithImageData:imageSize:` writes one back. The image stays the host's.
   - ScreenshotTool's `MarkupStroke` and `MarkupText` forms have no `kind`; they also read one at a time through `+itemWithPlistRepresentation:`.
   - Pens, highlighters, arrows, rectangles and labels, with their callout pointers, become InkKit items. They draw as ScreenshotTool draws them: arrows and rectangles get ScreenshotTool's white outline, and a label wrapped at the image's edge keeps its width as `maxWidth`.
+  - `Examples/INKStepItem` is a worked example of your own kind: ScreenshotTool's numbered step, drawn and saved as ScreenshotTool draws and saves it. InkDemo registers it.
   - Numbered steps and redactions go to the class you register for kind `screenshottool-stroke-4` or `screenshottool-stroke-5`. If you haven't registered one, they're kept in place as `INKPreservedItem`s. These draw nothing and are never hit or selected, but they move with a crop and save back unchanged.
 
 ## On a Trellis canvas (Card Table)

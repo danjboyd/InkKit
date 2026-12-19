@@ -81,7 +81,7 @@ FOUNDATION_EXPORT const NSInteger INKLayerFormatVersion;
 /// of unknown kinds are skipped, so a newer minor addition doesn't lose the rest.
 + (nullable instancetype)layerWithPlistRepresentation:(id)plist error:(NSError **)error;
 
-/// An item from its plist form, or nil.
+/// An item from its plist form, or nil. A stroke in ScreenshotTool's form (no "kind") reads too.
 + (nullable id<INKItem>)itemWithPlistRepresentation:(NSDictionary *)dictionary;
 
 @end

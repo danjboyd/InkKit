@@ -259,6 +259,10 @@ static NSString * const INKErrorDomain = @"InkKit";
     if ([kind isEqual:@"text"]) {
         return [INKText textWithPlistRepresentation:dictionary];
     }
+    if (!kind && dictionary[@"points"]) {
+        // ScreenshotTool's MarkupStroke form has no kind; its ink types read, steps and redactions don't.
+        return [INKStroke strokeWithPlistRepresentation:dictionary];
+    }
     return nil;
 }
 

@@ -432,6 +432,193 @@ static void TestOverlayText(void) {
     CHECK(overlay.inkLayer.items.count == 0, @"an empty new label adds nothing");
 }
 
+#pragma mark Card Table cases
+
+static void TestDeviceRGBColor(void) {
+    NSImage *swatch = [[NSImage alloc] initWithSize:NSMakeSize(2, 2)];
+    NSColor *pattern = [NSColor colorWithPatternImage:swatch];
+    NSColor *safe = INKDeviceRGBColor(pattern);
+    CGFloat r = -1, g = -1, b = -1, a = -1;
+    [safe getRed:&r green:&g blue:&b alpha:&a];
+    CHECK(r == 0.0 && a == 1.0, @"a pattern colour comes back as black, not an exception");
+    CHECK([INKEncodeColor(pattern) isEqualToString:@"0.000000,0.000000,0.000000,1.000000"], @"and encodes as black");
+    NSColor *white = INKDeviceRGBColor([NSColor colorWithCalibratedWhite:1.0 alpha:0.5]);
+    CHECK(Near(white.redComponent, 1.0) && Near(white.alphaComponent, 0.5), @"a grey converts to RGB %@", white);
+}
+
+static void TestCameraMovesMidStroke(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    overlay.tool = INKToolPen;
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(10, 10) clickCount:1 shift:NO];    // world (10, 10)
+        [overlay setWorldOffset:NSMakePoint(100, 0) scale:2.0];                  // a pinch and pan mid-stroke
+        [overlay dragToViewPoint:NSMakePoint(20, 20)];                           // world (110, 10)
+        [overlay setWorldOffset:NSMakePoint(0, 0) scale:0.5];
+        [overlay releaseAtViewPoint:NSMakePoint(100, 40)];                       // world (200, 80)
+    });
+    INKStroke *stroke = (INKStroke *)overlay.inkLayer.items.firstObject;
+    NSArray *points = [stroke points];
+    CHECK(overlay.inkLayer.items.count == 1 && points.count >= 3, @"one stroke (%lu points)", (unsigned long)points.count);
+    NSPoint p0 = [points[0] pointValue], p1 = [points[1] pointValue], pn = [points.lastObject pointValue];
+    CHECK(Near(p0.x, 10) && Near(p0.y, 10), @"the first point stays where it was drawn %@", NSStringFromPoint(p0));
+    CHECK(Near(p1.x, 110) && Near(p1.y, 10), @"a point after the zoom lands in world %@", NSStringFromPoint(p1));
+    CHECK(Near(pn.x, 200) && Near(pn.y, 80), @"the last point too %@", NSStringFromPoint(pn));
+
+    overlay.tool = INKToolRectangle;
+    [overlay setWorldOffset:NSZeroPoint scale:1.0];
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(10, 10) clickCount:1 shift:NO];
+        [overlay setWorldOffset:NSMakePoint(50, 50) scale:4.0];
+        [overlay releaseAtViewPoint:NSMakePoint(40, 40)]; // world (60, 60)
+    });
+    INKStroke *box = (INKStroke *)overlay.inkLayer.items.lastObject;
+    CHECK(box.type == INKStrokeTypeRectangle && NSEqualRects([box shapeRect], NSMakeRect(10, 10, 50, 50)),
+          @"a rectangle keeps its world corner across a zoom %@", NSStringFromRect([box shapeRect]));
+}
+
+static void TestTextEditingFollowsCamera(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    [overlay setWorldOffset:NSMakePoint(10, 10) scale:2.0];
+    overlay.tool = INKToolText;
+    [overlay pressAtViewPoint:NSMakePoint(40, 60) clickCount:1 shift:NO]; // world (30, 40)
+    NSTextView *editor = [overlay valueForKey:@"editor"];
+    editor.string = @"Zoomed";
+    [overlay setWorldOffset:NSZeroPoint scale:4.0];
+    CHECK(NSEqualPoints(editor.frame.origin, NSMakePoint(120, 160)), @"the field follows the camera %@", NSStringFromRect(editor.frame));
+    CHECK(Near(editor.font.pointSize, overlay.font.pointSize * 4.0), @"and its font follows the zoom (%g)", editor.font.pointSize);
+    [overlay setWorldOffset:NSMakePoint(30, 40) scale:0.5];
+    CHECK(NSEqualPoints(editor.frame.origin, NSZeroPoint), @"zoomed out and panned %@", NSStringFromRect(editor.frame));
+    Grouped(undo, ^{ [overlay endTextEditing]; });
+    INKText *label = (INKText *)overlay.inkLayer.items.firstObject;
+    CHECK([label.text isEqualToString:@"Zoomed"] && Near(label.origin.x, 30) && Near(label.origin.y, 40),
+          @"the label lands where it was started, in world %@", [label plistRepresentation]);
+    CHECK(Near(label.font.pointSize, overlay.font.pointSize), @"at the unzoomed size (%g)", label.font.pointSize);
+}
+
+static void TestFixedWidthLabels(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    INKText *label = [[INKText alloc] initWithText:@"Short" font:[NSFont systemFontOfSize:14.0] color:Red() origin:NSMakePoint(20, 20)];
+    label.widthIsFixed = YES;
+    label.boxSize = NSMakeSize(80.0, 1.0);
+    [label fitToText];
+    CGFloat oneLine = label.boxSize.height;
+    Grouped(undo, ^{ [overlay.inkLayer addItem:label actionName:nil]; });
+    [overlay setWorldOffset:NSZeroPoint scale:2.0];
+    overlay.tool = INKToolText;
+    NSPoint onLabel = [overlay viewPointForWorldPoint:NSMakePoint(25, 25)];
+    [overlay pressAtViewPoint:onLabel clickCount:1 shift:NO];
+    NSTextView *editor = [overlay valueForKey:@"editor"];
+    CHECK(editor != nil && Near(NSWidth(editor.frame), 160.0), @"the field is the box's width, zoomed (%@)", NSStringFromRect(editor.frame));
+    editor.string = @"A much longer note that has to wrap inside the box";
+    Grouped(undo, ^{ [overlay endTextEditing]; });
+    INKText *edited = (INKText *)overlay.inkLayer.items.firstObject;
+    CHECK(edited.widthIsFixed && Near(edited.boxSize.width, 80.0), @"the edit keeps the fixed width (%@)", NSStringFromSize(edited.boxSize));
+    CHECK(edited.boxSize.height > oneLine * 1.5, @"and wraps (%g vs one line %g)", edited.boxSize.height, oneLine);
+    INKText *back = [INKText textWithPlistRepresentation:[edited plistRepresentation]];
+    CHECK(back.widthIsFixed && Near(back.boxSize.width, 80.0) && Near(back.boxSize.height, edited.boxSize.height),
+          @"a fixed-width label saves and reads back the same");
+}
+
+static void TestEraserAtScale(CGFloat scale, NSPoint offset) {
+    INKOverlayView *overlay = MakeOverlay();
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    INKStroke *stroke = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:2.0];
+    [stroke addPoint:NSMakePoint(0, 100)];
+    [stroke addPoint:NSMakePoint(1000, 100)];
+    Grouped(undo, ^{ [overlay.inkLayer addItem:stroke actionName:nil]; });
+    [overlay setWorldOffset:offset scale:scale];
+    NSPoint line = [overlay viewPointForWorldPoint:NSMakePoint(50, 100)];
+    overlay.tool = INKToolEraser;
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(line.x, line.y + 9) clickCount:1 shift:NO];
+        [overlay releaseAtViewPoint:NSMakePoint(line.x + 20, line.y + 9)];
+    });
+    CHECK(overlay.inkLayer.items.count == 1, @"scale %g: 9 screen points away misses", scale);
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(line.x, line.y + 3) clickCount:1 shift:NO];
+        [overlay releaseAtViewPoint:NSMakePoint(line.x + 2, line.y + 3)];
+    });
+    CHECK(overlay.inkLayer.items.count == 0, @"scale %g: 3 screen points away erases", scale);
+    [undo undo];
+    // A quick drag straight across: the samples between events still catch the line.
+    Grouped(undo, ^{
+        [overlay pressAtViewPoint:NSMakePoint(line.x, line.y - 100) clickCount:1 shift:NO];
+        [overlay releaseAtViewPoint:NSMakePoint(line.x + 1, line.y + 100)];
+    });
+    CHECK(overlay.inkLayer.items.count == 0, @"scale %g: a fast drag across erases", scale);
+}
+
+static void TestEraserAtScales(void) {
+    TestEraserAtScale(0.25, NSZeroPoint);  // line at view y 25
+    TestEraserAtScale(4.0, NSMakePoint(0, 50)); // line at view y 200
+}
+
+static void TestSelectAtHighZoom(void) {
+    NSView *canvas = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    INKOverlayView *overlay = MakeOverlay();
+    [canvas addSubview:overlay];
+    INKStroke *stroke = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:2.0];
+    [stroke addPoint:NSMakePoint(100, 100)];
+    [stroke addPoint:NSMakePoint(120, 100)];
+    Grouped(overlay.inkLayer.undoManager, ^{ [overlay.inkLayer addItem:stroke actionName:nil]; });
+    [overlay setWorldOffset:NSMakePoint(95, 90) scale:8.0]; // the line is 16 screen points thick, at view y 80
+    overlay.tool = INKToolSelect;
+    NSPoint line = [overlay viewPointForWorldPoint:NSMakePoint(110, 100)];
+    CHECK([overlay hitTest:[canvas convertPoint:NSMakePoint(line.x, line.y + 7) fromView:overlay]] == overlay,
+          @"inside the drawn width takes the press");
+    CHECK([overlay hitTest:[canvas convertPoint:NSMakePoint(line.x, line.y + 14) fromView:overlay]] == nil,
+          @"past the drawn width passes through, even zoomed in");
+    [overlay pressAtViewPoint:NSMakePoint(line.x, line.y + 7) clickCount:1 shift:NO];
+    [overlay releaseAtViewPoint:NSMakePoint(line.x, line.y + 7)];
+    CHECK(overlay.selectedItems.count == 1, @"and selects it");
+    [overlay setWorldOffset:NSMakePoint(95, 90) scale:0.1];
+    NSPoint small = [overlay viewPointForWorldPoint:NSMakePoint(110, 100)];
+    CHECK([overlay hitTest:[canvas convertPoint:NSMakePoint(small.x, small.y + 4) fromView:overlay]] == overlay,
+          @"zoomed far out, the 5-point slop still reaches a hairline");
+}
+
+static void TestScreenshotToolStrokeForm(void) {
+    // As ScreenshotTool's MarkupStroke -projectRepresentation writes them (no "kind").
+    NSArray *saved = @[
+        @{ @"type": @0, @"color": @"0.850000,0.150000,0.150000,1.000000", @"lineWidth": @3.5,
+           @"points": @[@[@10.5, @20.25], @[@11, @22], @[@14, @30]] },
+        @{ @"type": @1, @"color": @"1.000000,0.850000,0.000000,1.000000", @"lineWidth": @14,
+           @"points": @[@[@0, @0], @[@50, @0]] },
+        @{ @"type": @2, @"color": @"0.000000,0.000000,1.000000,1.000000", @"lineWidth": @4,
+           @"points": @[@[@5, @5], @[@105, @55]] },
+        @{ @"type": @3, @"color": @"0.000000,0.500000,0.000000,1.000000", @"lineWidth": @2,
+           @"points": @[@[@200, @10], @[@100, @80]] },
+        @{ @"type": @4, @"color": @"1,0,0,1", @"lineWidth": @3, @"points": @[@[@1, @1]], @"number": @2 },
+        @{ @"type": @5, @"color": @"0,0,0,1", @"lineWidth": @3, @"points": @[@[@1, @1], @[@9, @9]] },
+    ];
+    NSMutableArray *read = [[NSMutableArray alloc] init];
+    for (NSDictionary *entry in saved) {
+        INKStroke *stroke = [INKStroke strokeWithPlistRepresentation:entry];
+        if (stroke) {
+            [read addObject:stroke];
+        }
+    }
+    CHECK(read.count == 4, @"pen, highlighter, arrow and rectangle read; steps and redactions don't (%lu)", (unsigned long)read.count);
+    if (read.count < 4) {
+        return;
+    }
+    INKStroke *pen = read[0], *highlighter = read[1], *arrow = read[2], *box = read[3];
+    CHECK(pen.type == INKStrokeTypePen && Near(pen.lineWidth, 3.5) && [pen points].count == 3 &&
+              Near([[pen points][0] pointValue].x, 10.5) && Near([[pen points][0] pointValue].y, 20.25),
+          @"pen fields");
+    CHECK(Near(INKDeviceRGBColor(pen.color).redComponent, 0.85), @"pen colour %@", pen.color);
+    CHECK(highlighter.type == INKStrokeTypeHighlighter && Near(highlighter.lineWidth, 14), @"highlighter");
+    CHECK(arrow.type == INKStrokeTypeArrow && [arrow points].count == 2 && Near([[arrow points][1] pointValue].x, 105), @"arrow ends");
+    CHECK(box.type == INKStrokeTypeRectangle && NSEqualRects([box shapeRect], NSMakeRect(100, 10, 100, 70)),
+          @"a rectangle drawn right to left %@", NSStringFromRect([box shapeRect]));
+    NSDictionary *layerForm = @{ @"format": @"InkKit", @"version": @1, @"items": saved };
+    CHECK([INKLayer layerWithPlistRepresentation:layerForm error:NULL].items.count == 4,
+          @"a layer of ScreenshotTool strokes skips what isn't ink");
+}
+
 /// The view's own pixels: its -drawRect: into a cleared bitmap, flipped as the view is. No window
 /// and no ancestor background, so it reads the same on GNUstep and macOS. (Strokes only: text would
 /// need a flipped context, not just a flipped transform.)
@@ -558,6 +745,13 @@ int main(int argc, const char *argv[]) {
         RUN(TestOverlayText);
         RUN(TestOverlayRendering);
         RUN(TestPalette);
+        RUN(TestDeviceRGBColor);
+        RUN(TestCameraMovesMidStroke);
+        RUN(TestTextEditingFollowsCamera);
+        RUN(TestFixedWidthLabels);
+        RUN(TestEraserAtScales);
+        RUN(TestSelectAtHighZoom);
+        RUN(TestScreenshotToolStrokeForm);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }
     return gFailures == 0 ? 0 : 1;

@@ -743,6 +743,46 @@ static void TestCopyPaste(void) {
     CHECK(other.inkLayer.items.count == 1, @"another overlay (another table) pastes it too");
 }
 
+static void TestScreenshotToolProject(void) {
+    // As ScreenshotTool 0.5.0's -projectDataWithError: writes it (image left out here).
+    NSDictionary *project = @{
+        @"format": @"screenshottool-project", @"version": @1, @"imageSize": @[@800, @600],
+        @"strokes": @[
+            @{ @"type": @0, @"color": @"1.000000,0.000000,0.000000,1.000000", @"lineWidth": @3, @"points": @[@[@1, @1], @[@9, @9]] },
+            @{ @"type": @4, @"color": @"1,0,0,1", @"lineWidth": @3, @"points": @[@[@50, @50]], @"number": @1 },
+            @{ @"type": @5, @"color": @"0,0,0,1", @"lineWidth": @1, @"points": @[@[@10, @10], @[@90, @40]] },
+        ],
+        @"texts": @[
+            @{ @"text": @"Look here", @"fontName": @"Helvetica-Bold", @"fontSize": @22,
+               @"color": @"0.000000,0.400000,1.000000,1.000000", @"origin": @[@120, @80], @"boxSize": @[@150, @30],
+               @"widthIsFixed": @YES, @"style": @3, @"alignment": @1,
+               @"hasPointer": @YES, @"pointerTarget": @[@60, @200] },
+        ],
+    };
+    NSError *error = nil;
+    INKLayer *layer = [INKLayer layerWithScreenshotToolProject:project error:&error];
+    CHECK(layer.items.count == 2, @"a pen and a label; the step and the redaction stay ScreenshotTool's (%lu, %@)",
+          (unsigned long)layer.items.count, error);
+    INKText *label = (INKText *)layer.items.lastObject;
+    CHECK([(NSObject *)label isKindOfClass:[INKText class]], @"texts on top");
+    if ([(NSObject *)label isKindOfClass:[INKText class]]) {
+        CHECK([label.text isEqualToString:@"Look here"] && label.style == INKTextStyleBackground &&
+                  label.alignment == NSTextAlignmentCenter && label.widthIsFixed && Near(label.boxSize.width, 150) &&
+                  Near(label.font.pointSize, 22) && NSEqualPoints(label.origin, NSMakePoint(120, 80)),
+              @"label fields %@", [label plistRepresentation]);
+        CHECK(Near(INKDeviceRGBColor(label.color).blueComponent, 1.0), @"label colour");
+    }
+    CHECK([INKLayer itemWithPlistRepresentation:project[@"texts"][0]] != nil, @"a ScreenshotTool text reads as an item");
+
+    CHECK([INKLayer layerWithScreenshotToolProject:@{ @"format": @"InkKit", @"version": @1 } error:&error] == nil && error.code == 1,
+          @"an InkKit layer isn't a ScreenshotTool project");
+    CHECK([INKLayer layerWithScreenshotToolProject:@{ @"format": @"screenshottool-project", @"version": @2 } error:&error] == nil &&
+              error.code == 2,
+          @"a newer project is refused");
+    CHECK([INKLayer layerWithScreenshotToolProject:@{ @"format": @"screenshottool-project", @"version": @1 } error:NULL].items.count == 0,
+          @"a project with no markup is an empty layer");
+}
+
 /// The view's own pixels: its -drawRect: into a cleared bitmap, flipped as the view is. No window
 /// and no ancestor background, so it reads the same on GNUstep and macOS. (Strokes only: text would
 /// need a flipped context, not just a flipped transform.)
@@ -878,6 +918,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestScreenshotToolStrokeForm);
         RUN(TestNudgeAndSelectAll);
         RUN(TestCopyPaste);
+        RUN(TestScreenshotToolProject);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }
     return gFailures == 0 ? 0 : 1;

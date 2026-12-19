@@ -263,6 +263,8 @@ static NSString * const INKErrorDomain = @"InkKit";
     return @{ @"format": INKLayerFormatName, @"version": @(INKLayerFormatVersion), @"items": items };
 }
 
+static NSError *INKError(NSInteger code, NSString *message);
+
 + (id<INKItem>)itemWithPlistRepresentation:(NSDictionary *)dictionary {
     if (![dictionary isKindOfClass:[NSDictionary class]]) {
         return nil;
@@ -278,7 +280,41 @@ static NSString * const INKErrorDomain = @"InkKit";
         // ScreenshotTool's MarkupStroke form has no kind; its ink types read, steps and redactions don't.
         return [INKStroke strokeWithPlistRepresentation:dictionary];
     }
+    if (!kind && [dictionary[@"text"] isKindOfClass:[NSString class]]) {
+        // ScreenshotTool's MarkupText form: the same keys, no kind. Callout pointers aren't read yet.
+        return [INKText textWithPlistRepresentation:dictionary];
+    }
     return nil;
+}
+
++ (instancetype)layerWithScreenshotToolProject:(id)project error:(NSError **)error {
+    if (![project isKindOfClass:[NSDictionary class]] || ![project[@"format"] isEqual:@"screenshottool-project"]) {
+        if (error) {
+            *error = INKError(1, @"This isn't a ScreenshotTool project.");
+        }
+        return nil;
+    }
+    id version = project[@"version"];
+    if (![version isKindOfClass:[NSNumber class]] || [version integerValue] > 1) {
+        if (error) {
+            *error = INKError(2, @"This project was saved by a newer version of ScreenshotTool.");
+        }
+        return nil;
+    }
+    NSMutableArray *items = [[NSMutableArray alloc] init];
+    for (NSString *key in @[@"strokes", @"texts"]) { // ScreenshotTool draws texts above strokes
+        id list = project[key];
+        for (id entry in ([list isKindOfClass:[NSArray class]] ? list : @[])) {
+            if (![entry isKindOfClass:[NSDictionary class]] || entry[@"kind"]) {
+                continue;
+            }
+            id<INKItem> item = [self itemWithPlistRepresentation:entry];
+            if (item) {
+                [items addObject:item];
+            }
+        }
+    }
+    return [[self alloc] initWithItems:items];
 }
 
 static NSError *INKError(NSInteger code, NSString *message) {

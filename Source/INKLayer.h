@@ -83,7 +83,13 @@ INK_EXPORT const NSInteger INKLayerFormatVersion;
 /// of unknown kinds are skipped, so a newer minor addition doesn't lose the rest.
 + (nullable instancetype)layerWithPlistRepresentation:(id)plist error:(NSError **)error;
 
-/// An item from its plist form, or nil. A stroke in ScreenshotTool's form (no "kind") reads too.
+/// The ink of a ScreenshotTool project file's dictionary ({"format": "screenshottool-project",
+/// "version": 1, "strokes": [...], "texts": [...]}): pens, highlighters, arrows, rectangles and
+/// texts, texts on top. Steps, redactions and callout pointers aren't InkKit's and are left out;
+/// the image is the host's. Errors as +layerWithPlistRepresentation:error:.
++ (nullable instancetype)layerWithScreenshotToolProject:(id)project error:(NSError **)error;
+
+/// An item from its plist form, or nil. ScreenshotTool's stroke and text forms (no "kind") read too.
 + (nullable id<INKItem>)itemWithPlistRepresentation:(NSDictionary *)dictionary;
 
 @end

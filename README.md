@@ -70,7 +70,7 @@ NSDictionary *plist = [ink.inkLayer plistRepresentation];
 - **Text styles:** 0 plain, 1 outline, 2 shadow, 3 background.
 - **Alignment:** 0 left, 1 centre, 2 right.
 - **Reading:** a newer `version` is refused with an error. An item of a kind this version doesn't know is skipped, and the rest still load.
-- **ScreenshotTool's strokes** (its `MarkupStroke` form, which has no `kind`) also read, as items or in a layer. Pen, highlighter, arrow and rectangle come across; steps and redactions are skipped.
+- **ScreenshotTool's markup** also reads. Its `MarkupStroke` and `MarkupText` forms have no `kind`, and they read as items. `+layerWithScreenshotToolProject:error:` reads a whole project file's dictionary. Pens, highlighters, arrows, rectangles and texts come across. Steps, redactions and callout pointers are left out for now.
 
 ## On a Trellis canvas (Card Table)
 

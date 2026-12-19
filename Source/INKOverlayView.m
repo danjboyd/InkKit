@@ -555,7 +555,8 @@ static const CGFloat INKMinimumShapeLength = 3.0;
 }
 
 - (BOOL)textView:(NSTextView *)textView doCommandBySelector:(SEL)selector {
-    if (selector == @selector(cancelOperation:)) {
+    // Esc: AppKit sends -cancelOperation:; GNUstep's default key bindings map Escape to -complete:.
+    if (selector == @selector(cancelOperation:) || selector == @selector(complete:)) {
         [self endTextEditing];
         return YES;
     }

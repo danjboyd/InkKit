@@ -198,7 +198,7 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
 }
 
 - (NSColor *)contrastingColor {
-    NSColor *color = [self.color colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]] ?: self.color;
+    NSColor *color = INKDeviceRGBColor(self.color);
     CGFloat red = 1.0, green = 1.0, blue = 1.0, alpha = 1.0;
     [color getRed:&red green:&green blue:&blue alpha:&alpha];
     CGFloat luminance = (0.2126 * red) + (0.7152 * green) + (0.0722 * blue);

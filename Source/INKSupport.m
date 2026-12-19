@@ -28,11 +28,30 @@ static CGFloat INKClamp01(double value) {
     return (CGFloat)MAX(0.0, MIN(1.0, value));
 }
 
+NSColor *INKDeviceRGBColor(NSColor *color) {
+    if (!color) {
+        return [NSColor colorWithDeviceRed:0.0 green:0.0 blue:0.0 alpha:1.0];
+    }
+    NSColor *device = nil;
+    @try {
+        device = [color colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
+#if defined(GNUSTEP)
+        // GNUstep's -colorUsingColorSpace: misses some spaces its name-based form handles.
+        if (!device) {
+            device = [color colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+        }
+#endif
+    } @catch (NSException *exception) {
+        device = nil;
+    }
+    return device ?: [NSColor colorWithDeviceRed:0.0 green:0.0 blue:0.0 alpha:1.0];
+}
+
 NSString *INKEncodeColor(NSColor *color) {
     if (!color) {
         return @"";
     }
-    NSColor *device = [color colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]] ?: color;
+    NSColor *device = INKDeviceRGBColor(color);
     CGFloat r = 0.0, g = 0.0, b = 0.0, a = 1.0;
     [device getRed:&r green:&g blue:&b alpha:&a];
     return [NSString stringWithFormat:@"%.6f,%.6f,%.6f,%.6f", INKClamp01(r), INKClamp01(g), INKClamp01(b), INKClamp01(a)];
@@ -130,6 +149,6 @@ NSColor *INKColorWithOpacity(NSColor *color, CGFloat opacity) {
     if (opacity >= 1.0) {
         return color;
     }
-    NSColor *device = [color colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]] ?: color;
+    NSColor *device = INKDeviceRGBColor(color);
     return [device colorWithAlphaComponent:device.alphaComponent * MAX(0.0, opacity)];
 }

@@ -101,7 +101,16 @@ static const CGFloat INKPaletteGap = 8.0;
     [self.toolControl.cell setTrackingMode:NSSegmentSwitchTrackingSelectOne];
     for (NSUInteger index = 0; index < self.tools.count; index++) {
         [self.toolControl setLabel:[INKPalette titleForTool:(INKTool)self.tools[index].integerValue] forSegment:(NSInteger)index];
+#if defined(GNUSTEP)
+        // GNUstep draws width-0 segments as equal shares of the control, which clips long labels
+        // ("Highlighter"); give each its own width, as -cellSize measures it.
+        NSString *label = [INKPalette titleForTool:(INKTool)self.tools[index].integerValue];
+        NSFont *font = self.toolControl.font ?: [NSFont systemFontOfSize:0.0];
+        CGFloat width = ceil([label sizeWithAttributes:@{NSFontAttributeName : font}].width) + 12.0;
+        [self.toolControl setWidth:width forSegment:(NSInteger)index];
+#else
         [self.toolControl setWidth:0.0 forSegment:(NSInteger)index];
+#endif
     }
     [self.toolControl sizeToFit];
 

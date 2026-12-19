@@ -103,17 +103,26 @@
 
 - (void)scrollWheel:(NSEvent *)event {
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+#if defined(GNUSTEP)
+    // GNUstep's NSEvent has no -scrollingDeltaX/Y; a wheel notch is about one line.
+    CGFloat dx = event.deltaX * 10.0, dy = event.deltaY * 10.0;
+#else
+    CGFloat dx = event.scrollingDeltaX, dy = event.scrollingDeltaY;
+#endif
     if (event.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) {
-        [self zoomBy:(event.scrollingDeltaY > 0 ? 1.1 : 1.0 / 1.1) aboutViewPoint:point];
+        [self zoomBy:(dy > 0 ? 1.1 : 1.0 / 1.1) aboutViewPoint:point];
         return;
     }
-    self.offset = NSMakePoint(self.offset.x - event.scrollingDeltaX / self.scale, self.offset.y - event.scrollingDeltaY / self.scale);
+    self.offset = NSMakePoint(self.offset.x - dx / self.scale, self.offset.y - dy / self.scale);
     [self cameraChanged];
 }
 
+#if !defined(GNUSTEP)
+// Trackpad pinch. GNUstep's NSEvent has no -magnification.
 - (void)magnifyWithEvent:(NSEvent *)event {
     [self zoomBy:1.0 + event.magnification aboutViewPoint:[self convertPoint:event.locationInWindow fromView:nil]];
 }
+#endif
 
 @end
 

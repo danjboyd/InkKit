@@ -50,6 +50,10 @@ FOUNDATION_EXPORT NSTextAlignment INKTextAlignmentFromCode(NSInteger code);
 FOUNDATION_EXPORT NSPoint INKPointFromPair(id _Nullable value, NSPoint fallback);
 FOUNDATION_EXPORT NSArray<NSNumber *> *INKPairFromPoint(NSPoint point);
 
+/// The colour in device RGB, so -getRed:... is safe. Colours with no RGB form (patterns, some
+/// catalogue colours on GNUstep) come back as opaque black rather than raising.
+FOUNDATION_EXPORT NSColor *INKDeviceRGBColor(NSColor * _Nullable color);
+
 /// The colour with its alpha multiplied by opacity (0–1).
 FOUNDATION_EXPORT NSColor *INKColorWithOpacity(NSColor *color, CGFloat opacity);
 

@@ -115,11 +115,11 @@ static const CGFloat INKHighlighterAlpha = 0.35;
 - (NSColor *)strokeColorWithOpacity:(CGFloat)opacity {
     NSColor *color = self.color;
     if (self.type == INKStrokeTypeHighlighter) {
-        NSColor *device = [color colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]] ?: color;
+        NSColor *device = INKDeviceRGBColor(color);
         color = [device colorWithAlphaComponent:INKHighlighterAlpha];
     }
     // GNUstep drops strokes in some colour spaces; device RGB draws everywhere.
-    NSColor *device = [color colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]] ?: color;
+    NSColor *device = INKDeviceRGBColor(color);
     return INKColorWithOpacity(device, opacity);
 }
 

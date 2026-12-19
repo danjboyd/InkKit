@@ -57,6 +57,10 @@ INK_EXPORT const NSInteger INKLayerFormatVersion;
 /// Draws every item whose bounds meet worldRect, into a flipped context where world point p is
 /// at p × scale.
 - (void)drawWorldRect:(NSRect)worldRect scale:(CGFloat)scale;
+/// Draws every item into an unflipped context, such as an export bitmap, height tall: world point p
+/// lands at (p.x × scale, height − p.y × scale). Text comes out upright. Translate the context first
+/// to export part of the world.
+- (void)drawUnflippedWithHeight:(CGFloat)height scale:(CGFloat)scale;
 /// The topmost item at point (world), or nil.
 - (nullable id<INKItem>)itemAtPoint:(NSPoint)point tolerance:(CGFloat)tolerance;
 /// Every item whose bounds meet rect (world), bottom first.

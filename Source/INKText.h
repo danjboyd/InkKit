@@ -70,6 +70,8 @@ typedef NS_ENUM(NSInteger, INKTextStyle) {
 /// The text's own area (narrower than a fixed-width box when the lines are short).
 - (NSRect)textBounds;
 - (CGFloat)lineHeight;
+/// Draws into an unflipped context unflippedHeight tall (see INKItem); 0 draws flipped, as -drawAtScale:opacity:.
+- (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity unflippedHeight:(CGFloat)unflippedHeight;
 /// The text, font and colour as attributes, at scale 1.
 - (NSAttributedString *)attributedString;
 

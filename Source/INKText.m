@@ -230,8 +230,9 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
     return anchor;
 }
 
-/// The pointer, drawn under the label so a box covers the tail's base. World point p lands at p × scale.
-- (void)drawPointerAtScale:(CGFloat)scale opacity:(CGFloat)opacity {
+/// The pointer, drawn under the label so a box covers the tail's base. World point p lands at p × scale
+/// (y measured down from the top of a context unflippedHeight tall, when that's positive).
+- (void)drawPointerAtScale:(CGFloat)scale opacity:(CGFloat)opacity unflippedHeight:(CGFloat)unflippedHeight {
     NSPoint target = self.pointerTarget;
     if (NSPointInRect(target, [self decoratedTextBounds])) {
         return;
@@ -244,7 +245,7 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
     }
     CGFloat ux = dx / length, uy = dy / length;
     NSPoint (^at)(CGFloat, CGFloat) = ^NSPoint(CGFloat x, CGFloat y) {
-        return NSMakePoint(x * scale, y * scale);
+        return NSMakePoint(x * scale, unflippedHeight > 0.0 ? unflippedHeight - y * scale : y * scale);
     };
     NSColor *color = INKColorWithOpacity(self.color, opacity);
     [color setFill];
@@ -327,6 +328,10 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
 }
 
 - (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity {
+    [self drawAtScale:scale opacity:opacity unflippedHeight:0.0];
+}
+
+- (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity unflippedHeight:(CGFloat)unflippedHeight {
     if (self.text.length == 0 || scale <= 0.0 || opacity <= 0.0) {
         return;
     }
@@ -354,13 +359,21 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
                                        : (self.alignment == NSTextAlignmentCenter) ? floor(spare * 0.5) : 0.0);
         box.size.height = MAX(box.size.height, used.size.height);
     }
+    // Rects are worked out top-down, then mapped for an unflipped context (export bitmaps): text
+    // drawn through a flipping transform would come out mirrored.
+    NSRect (^map)(NSRect) = ^NSRect(NSRect rect) {
+        if (unflippedHeight > 0.0) {
+            rect.origin.y = unflippedHeight - rect.origin.y - rect.size.height;
+        }
+        return rect;
+    };
     void (^drawGlyphs)(NSColor *, CGFloat, CGFloat) = ^(NSColor *color, CGFloat dx, CGFloat dy) {
         [[self attributedStringWithText:drawn font:font color:INKColorWithOpacity(color, opacity) alignment:self.alignment]
-            drawInRect:NSOffsetRect(box, dx, dy)];
+            drawInRect:map(NSOffsetRect(box, dx, dy))];
     };
 
     if (self.hasPointer) {
-        [self drawPointerAtScale:scale opacity:opacity];
+        [self drawPointerAtScale:scale opacity:opacity unflippedHeight:unflippedHeight];
     }
 
     switch (self.style) {
@@ -386,7 +399,7 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
             NSRect pill = NSInsetRect(used, -padding, -padding);
             CGFloat radius = MIN(padding * 1.2, pill.size.height * 0.5);
             [INKColorWithOpacity(self.color, opacity) setFill];
-            [[NSBezierPath bezierPathWithRoundedRect:pill xRadius:radius yRadius:radius] fill];
+            [[NSBezierPath bezierPathWithRoundedRect:map(pill) xRadius:radius yRadius:radius] fill];
             break;
         }
         default:

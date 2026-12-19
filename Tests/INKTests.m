@@ -979,6 +979,67 @@ static void TestCustomItemKinds(void) {
     CHECK([INKLayer layerWithPlistRepresentation:saved error:NULL].items.count == 1, @"unregistering stops reading it");
 }
 
+/// A layer exported into an unflipped bitmap, width × height at scale 1 (bitmap row 0 is the top).
+static NSBitmapImageRep *RenderUnflipped(INKLayer *layer, NSSize size) {
+#if defined(GNUSTEP)
+    NSImage *image = [[NSImage alloc] initWithSize:size];
+    [image lockFocus];
+    [[NSColor clearColor] set];
+    NSRectFillUsingOperation(NSMakeRect(0, 0, size.width, size.height), NSCompositeCopy);
+    [layer drawUnflippedWithHeight:size.height scale:1.0];
+    NSBitmapImageRep *focused = [[NSBitmapImageRep alloc] initWithFocusedViewRect:NSMakeRect(0, 0, size.width, size.height)];
+    [image unlockFocus];
+    return focused;
+#endif
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger)size.width
+                                                                    pixelsHigh:(NSInteger)size.height bitsPerSample:8
+                                                               samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                                                                colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+    [layer drawUnflippedWithHeight:size.height scale:1.0];
+    [NSGraphicsContext restoreGraphicsState];
+    return rep;
+}
+
+static CGFloat InkInRows(NSBitmapImageRep *rep, NSRect rect) {
+    CGFloat sx = rep.pixelsWide / rep.size.width, sy = rep.pixelsHigh / rep.size.height;
+    CGFloat total = 0.0;
+    for (NSInteger y = (NSInteger)(NSMinY(rect) * sy); y < (NSInteger)(NSMaxY(rect) * sy); y++) {
+        for (NSInteger x = (NSInteger)(NSMinX(rect) * sx); x < (NSInteger)(NSMaxX(rect) * sx); x++) {
+            total += [rep colorAtX:x y:y].alphaComponent;
+        }
+    }
+    return total;
+}
+
+static void TestUnflippedExport(void) {
+    INKStroke *line = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:6.0];
+    [line addPoint:NSMakePoint(20, 20)];
+    [line addPoint:NSMakePoint(120, 20)];
+    INKText *pill = [[INKText alloc] initWithText:@"Box" font:[NSFont systemFontOfSize:20.0]
+                                            color:[NSColor colorWithDeviceRed:0 green:0 blue:1 alpha:1] origin:NSMakePoint(40, 200)];
+    pill.style = INKTextStyleBackground;
+    INKText *tee = [[INKText alloc] initWithText:@"T" font:[NSFont systemFontOfSize:80.0] color:[NSColor blackColor]
+                                          origin:NSMakePoint(220, 80)];
+    INKLayer *layer = [[INKLayer alloc] initWithItems:@[line, pill, tee]];
+    NSSize size = NSMakeSize(400, 300);
+    NSBitmapImageRep *rep = RenderUnflipped(layer, size);
+    CGFloat sx = rep.pixelsWide / size.width, sy = rep.pixelsHigh / size.height;
+    NSColor *onLine = [[rep colorAtX:(NSInteger)(70 * sx) y:(NSInteger)(20 * sy)] colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
+    CHECK(onLine.alphaComponent > 0.9 && onLine.redComponent > 0.9, @"a stroke lands at its world y, counted from the top: %@", onLine);
+    CHECK([rep colorAtX:(NSInteger)(70 * sx) y:(NSInteger)(280 * sy)].alphaComponent < 0.01, @"not at the mirrored y");
+    NSRect pillText = [pill textBounds];
+    NSColor *inPill = [[rep colorAtX:(NSInteger)((NSMinX(pillText) - 3) * sx) y:(NSInteger)(NSMidY(pillText) * sy)]
+        colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
+    CHECK(inPill.alphaComponent > 0.9 && inPill.blueComponent > 0.9, @"a label's box lands where it is: %@", inPill);
+    NSRect glyph = [tee textBounds];
+    CGFloat quarter = NSHeight(glyph) * 0.25;
+    CGFloat top = InkInRows(rep, NSMakeRect(NSMinX(glyph), NSMinY(glyph) + quarter * 0.5, NSWidth(glyph), quarter));
+    CGFloat bottom = InkInRows(rep, NSMakeRect(NSMinX(glyph), NSMaxY(glyph) - quarter * 1.5, NSWidth(glyph), quarter));
+    CHECK(top > bottom * 1.5 && top > 5.0, @"text comes out upright: a T's bar is at the top (%g vs %g)", top, bottom);
+}
+
 static void TestOverlayRendering(void) {
     INKOverlayView *overlay = MakeOverlay();
     INKStroke *stroke = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:6.0];
@@ -1059,6 +1120,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestCalloutPointers);
         RUN(TestOverlayPointers);
         RUN(TestCustomItemKinds);
+        RUN(TestUnflippedExport);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }
     return gFailures == 0 ? 0 : 1;

@@ -76,6 +76,25 @@ static NSString * const INKErrorDomain = @"InkKit";
     }
 }
 
+- (void)drawUnflippedWithHeight:(CGFloat)height scale:(CGFloat)scale {
+    if (height <= 0.0 || scale <= 0.0) {
+        return;
+    }
+    for (id<INKItem> item in self.mutableItems) {
+        if ([item respondsToSelector:@selector(drawAtScale:opacity:unflippedHeight:)]) {
+            [item drawAtScale:scale opacity:self.opacity unflippedHeight:height];
+            continue;
+        }
+        [NSGraphicsContext saveGraphicsState];
+        NSAffineTransform *flip = [NSAffineTransform transform];
+        [flip translateXBy:0.0 yBy:height];
+        [flip scaleXBy:1.0 yBy:-1.0];
+        [flip concat];
+        [item drawAtScale:scale opacity:self.opacity];
+        [NSGraphicsContext restoreGraphicsState];
+    }
+}
+
 - (id<INKItem>)itemAtPoint:(NSPoint)point tolerance:(CGFloat)tolerance {
     for (id<INKItem> item in [self.mutableItems reverseObjectEnumerator]) {
         if ([item containsPoint:point tolerance:tolerance]) {

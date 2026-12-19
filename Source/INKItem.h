@@ -42,6 +42,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// A property-list (and JSON-safe) dictionary, with a "kind" key.
 - (NSDictionary *)plistRepresentation;
 
+@optional
+/// Draws into an unflipped context (an export bitmap) unflippedHeight tall: world point p at
+/// (p.x × scale, unflippedHeight − p.y × scale). Items that draw text implement this, since text
+/// drawn through a flipping transform comes out mirrored; for the rest, the layer flips the context.
+- (void)drawAtScale:(CGFloat)scale opacity:(CGFloat)opacity unflippedHeight:(CGFloat)unflippedHeight;
+
 @end
 
 /// A host's own item kind (ScreenshotTool's numbered steps, a card table's stickers). Register the

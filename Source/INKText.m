@@ -105,7 +105,8 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
 }
 
 - (void)fitToText {
-    CGFloat wrap = self.widthIsFixed ? self.boxSize.width : 1000000.0;
+    BOOL limited = !self.widthIsFixed && self.maxWidth > 0.0;
+    CGFloat wrap = self.widthIsFixed ? self.boxSize.width : (limited ? self.maxWidth : 1000000.0);
     NSSize measured = [self measureForWrapWidth:wrap];
     self.measuredSize = measured;
     CGFloat width = measured.width;
@@ -114,6 +115,9 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
     } else {
         // Slack keeps a zoomed font, whose hinted advances run a little wider, from re-wrapping.
         width = measured.width + ceil([self pointSize] * 0.25) + 2.0;
+        if (limited) {
+            width = MIN(width, self.maxWidth);
+        }
     }
     _boxSize = NSMakeSize(MAX(1.0, ceil(width)), MAX(1.0, ceil(MAX(measured.height, [self lineHeight]))));
 }
@@ -419,6 +423,7 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
     copy.style = self.style;
     copy.alignment = self.alignment;
     copy.widthIsFixed = self.widthIsFixed;
+    copy.maxWidth = self.maxWidth;
     copy.boxSize = self.boxSize;
     copy.hasPointer = self.hasPointer;
     copy.pointerTarget = self.pointerTarget;
@@ -430,6 +435,11 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
 
 - (NSDictionary *)plistRepresentation {
     NSDictionary *base = [self basePlistRepresentation];
+    if (self.maxWidth > 0.0 && !self.widthIsFixed) {
+        NSMutableDictionary *limited = [base mutableCopy];
+        limited[@"maxWidth"] = @(self.maxWidth);
+        base = limited;
+    }
     if (!self.hasPointer) {
         return base; // no pointer keys, so labels without one save as InkKit 0.1 wrote them
     }
@@ -482,7 +492,20 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
     }
     text.hasPointer = [dictionary[@"hasPointer"] respondsToSelector:@selector(boolValue)] && [dictionary[@"hasPointer"] boolValue];
     text.pointerTarget = INKPointFromPair(dictionary[@"pointerTarget"], NSZeroPoint);
+    id maxWidth = dictionary[@"maxWidth"];
+    if ([maxWidth isKindOfClass:[NSNumber class]] && [maxWidth doubleValue] > 0.0) {
+        text.maxWidth = [maxWidth doubleValue];
+    }
     [text fitToText];
+    if (!kind && !text.widthIsFixed && text.maxWidth <= 0.0) {
+        // ScreenshotTool wraps a label at its saved box: narrower than its text means it was wrapped
+        // (at the image's edge), so it keeps that width as its limit.
+        NSPoint saved = INKPointFromPair(dictionary[@"boxSize"], NSZeroPoint);
+        if (saved.x >= 1.0 && saved.x + 0.5 < text.boxSize.width) {
+            text.maxWidth = saved.x;
+            [text fitToText];
+        }
+    }
     return text;
 }
 

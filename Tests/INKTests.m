@@ -1189,6 +1189,75 @@ static void TestUnflippedExport(void) {
     CHECK(top > bottom * 1.5 && top > 5.0, @"text comes out upright: a T's bar is at the top (%g vs %g)", top, bottom);
 }
 
+static NSColor *DevicePixel(NSBitmapImageRep *rep, NSSize size, CGFloat x, CGFloat y) {
+    CGFloat sx = rep.pixelsWide / size.width, sy = rep.pixelsHigh / size.height;
+    return [[rep colorAtX:(NSInteger)(x * sx) y:(NSInteger)(y * sy)] colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
+}
+
+static BOOL IsWhite(NSColor *c) { return c.alphaComponent > 0.9 && c.redComponent > 0.9 && c.greenComponent > 0.9 && c.blueComponent > 0.9; }
+static BOOL IsRed(NSColor *c) { return c.alphaComponent > 0.9 && c.redComponent > 0.8 && c.greenComponent < 0.35 && c.blueComponent < 0.4; }
+
+static void TestScreenshotToolDrawingParity(void) {
+    // Shapes drawn as ScreenshotTool 0.5.0 draws them (MarkupStroke): an arrow and a rectangle over a
+    // white outline max(1.5, width × 0.6) each side, a highlighter at alpha 0.35, the same arrowhead.
+    NSString *red = @"0.910000,0.220000,0.310000,1.000000";
+    NSDictionary *project = @{ @"format": @"screenshottool-project", @"version": @1, @"strokes": @[
+        @{ @"type": @3, @"color": red, @"lineWidth": @4, @"points": @[@[@40, @40], @[@160, @120]] },
+        @{ @"type": @2, @"color": red, @"lineWidth": @4, @"points": @[@[@40, @200], @[@200, @200]] },
+        @{ @"type": @1, @"color": @"1.000000,0.850000,0.000000,1.000000", @"lineWidth": @18, @"points": @[@[@220, @40], @[@380, @40]] },
+        @{ @"type": @0, @"color": red, @"lineWidth": @4, @"points": @[@[@220, @200], @[@380, @200]] },
+    ] };
+    INKLayer *layer = [INKLayer layerWithScreenshotToolProject:project error:NULL];
+    CHECK([(INKStroke *)layer.items[0] outlined] && [(INKStroke *)layer.items[1] outlined] &&
+              ![(INKStroke *)layer.items[2] outlined] && ![(INKStroke *)layer.items[3] outlined],
+          @"ScreenshotTool's arrows and rectangles read outlined; its pens and highlighters don't");
+    NSSize size = NSMakeSize(400, 300);
+    NSBitmapImageRep *rep = RenderUnflipped(layer, size);
+    // Line half-width 2; white outline 2.4 beyond it.
+    CHECK(IsRed(DevicePixel(rep, size, 100, 40)), @"rectangle edge in its colour: %@", DevicePixel(rep, size, 100, 40));
+    CHECK(IsWhite(DevicePixel(rep, size, 100, 36.8)), @"white outline outside a rectangle: %@", DevicePixel(rep, size, 100, 36.8));
+    CHECK(IsWhite(DevicePixel(rep, size, 100, 43.2)), @"and inside it: %@", DevicePixel(rep, size, 100, 43.2));
+    CHECK(DevicePixel(rep, size, 100, 32).alphaComponent < 0.05, @"nothing past the outline");
+    CHECK(IsRed(DevicePixel(rep, size, 100, 200)) && IsWhite(DevicePixel(rep, size, 100, 196.8)),
+          @"arrow shaft over a white outline: %@ / %@", DevicePixel(rep, size, 100, 200), DevicePixel(rep, size, 100, 196.8));
+    // The head: 16 long (max(10, 4 × width)), 16 wide at its base, which sits 16 back from the tip.
+    CHECK(IsRed(DevicePixel(rep, size, 186, 206)), @"arrowhead wing 6 below the shaft near its base: %@", DevicePixel(rep, size, 186, 206));
+    CHECK(DevicePixel(rep, size, 170, 206).alphaComponent < 0.05, @"but not before the head starts: %@", DevicePixel(rep, size, 170, 206));
+    NSColor *highlight = DevicePixel(rep, size, 300, 40);
+    CHECK(fabs(highlight.alphaComponent - 0.35) < 0.04, @"highlighter at alpha 0.35: %@", highlight);
+    CHECK(IsRed(DevicePixel(rep, size, 300, 200)) && DevicePixel(rep, size, 300, 196.8).alphaComponent < 0.05,
+          @"a pen has no outline: %@", DevicePixel(rep, size, 300, 196.8));
+
+    // InkKit's own form keeps its default: no outline unless saved with one (Card Table's ink).
+    INKStroke *plain = [INKStroke strokeWithPlistRepresentation:@{ @"kind": @"stroke", @"type": @3, @"color": red, @"lineWidth": @4,
+                                                                    @"points": @[@[@40, @40], @[@160, @120]] }];
+    CHECK(!plain.outlined, @"an InkKit rectangle saved without an outline stays without one");
+    NSDictionary *saved = [layer screenshotToolProjectWithImageData:nil imageSize:NSZeroSize];
+    CHECK([saved[@"strokes"] isEqual:project[@"strokes"]], @"the outline isn't written into ScreenshotTool's form");
+}
+
+static void TestScreenshotToolWrappedLabel(void) {
+    NSFont *font = [NSFont systemFontOfSize:18.0];
+    NSDictionary *entry = @{ @"text": @"A label that ScreenshotTool wrapped at the edge of the image", @"fontName": font.fontName,
+                             @"fontSize": @18, @"color": @"0,0,0,1", @"origin": @[@20, @20], @"boxSize": @[@120, @60],
+                             @"widthIsFixed": @NO, @"style": @0, @"alignment": @0, @"hasPointer": @NO, @"pointerTarget": @[@0, @0] };
+    INKText *label = (INKText *)[INKLayer itemWithPlistRepresentation:entry];
+    CHECK(Near(label.maxWidth, 120) && label.boxSize.width <= 120.5, @"a wrapped ScreenshotTool label keeps its width (%g, %@)",
+          label.maxWidth, NSStringFromSize(label.boxSize));
+    CHECK(label.measuredSize.height > [label lineHeight] * 1.5, @"and wraps over several lines (%@)",
+          NSStringFromSize(label.measuredSize));
+    INKText *again = [INKText textWithPlistRepresentation:[label plistRepresentation]];
+    CHECK(Near(again.maxWidth, 120) && NSEqualSizes(again.boxSize, label.boxSize), @"its limit survives InkKit's form too");
+
+    NSMutableDictionary *shortOne = [entry mutableCopy];
+    shortOne[@"text"] = @"Short";
+    INKText *unwrapped = (INKText *)[INKLayer itemWithPlistRepresentation:shortOne];
+    CHECK(unwrapped.maxWidth == 0.0, @"a label narrower than its saved box isn't limited, so it can grow as you type");
+    unwrapped.text = @"Short, then a great deal longer than one hundred and twenty points";
+    [unwrapped fitToText];
+    CHECK(unwrapped.boxSize.width > 200, @"and does grow (%@)", NSStringFromSize(unwrapped.boxSize));
+}
+
 @interface TextHost : NSObject <INKOverlayViewDelegate>
 @property (nonatomic, assign) NSInteger began, ended;
 @property (nonatomic, strong) NSTextView *editor;
@@ -1344,6 +1413,8 @@ int main(int argc, const char *argv[]) {
         RUN(TestOverlayPointers);
         RUN(TestCustomItemKinds);
         RUN(TestUnflippedExport);
+        RUN(TestScreenshotToolDrawingParity);
+        RUN(TestScreenshotToolWrappedLabel);
         RUN(TestTextEditingHooks);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);
     }

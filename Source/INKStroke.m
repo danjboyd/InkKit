@@ -348,7 +348,12 @@ static const CGFloat INKHighlighterAlpha = 0.35;
     INKStroke *stroke = [[self alloc] initWithType:(INKStrokeType)type
                                              color:INKDecodeColor(dictionary[@"color"], [NSColor blackColor])
                                          lineWidth:(width == width ? width : 2.0)];
-    stroke.outlined = [dictionary[@"outlined"] respondsToSelector:@selector(boolValue)] && [dictionary[@"outlined"] boolValue];
+    if (!kind && !dictionary[@"outlined"]) {
+        // ScreenshotTool draws every arrow and rectangle over a white outline, and doesn't save it.
+        stroke.outlined = (type == INKStrokeTypeArrow || type == INKStrokeTypeRectangle);
+    } else {
+        stroke.outlined = [dictionary[@"outlined"] respondsToSelector:@selector(boolValue)] && [dictionary[@"outlined"] boolValue];
+    }
     NSPoint invalid = NSMakePoint(NAN, NAN);
     for (id pair in points) {
         NSPoint p = INKPointFromPair(pair, invalid);

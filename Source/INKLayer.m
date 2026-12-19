@@ -401,8 +401,11 @@ static NSMutableDictionary<NSString *, Class> *INKRegisteredKinds(void) {
             INKText *label = (INKText *)item;
             entry[@"hasPointer"] = @(label.hasPointer);
             entry[@"pointerTarget"] = INKPairFromPoint(label.pointerTarget);
+            [entry removeObjectForKey:@"maxWidth"]; // ScreenshotTool wraps at the saved box instead
             [texts addObject:entry];
         } else if ([kind isEqual:@"stroke"]) {
+            // ScreenshotTool outlines every arrow and rectangle and nothing else, so it isn't saved.
+            [entry removeObjectForKey:@"outlined"];
             [strokes addObject:entry];
         } else if ([kind isKindOfClass:[NSString class]] && [kind hasPrefix:@"screenshottool-"]) {
             [([kind hasPrefix:@"screenshottool-text"] ? texts : strokes) addObject:entry];

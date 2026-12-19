@@ -46,6 +46,10 @@ typedef NS_ENUM(NSInteger, INKTextStyle) {
 @property (nonatomic, assign) NSPoint origin;
 @property (nonatomic, assign) NSSize boxSize;
 @property (nonatomic, assign) BOOL widthIsFixed;
+/// For a label whose width follows its text: the widest it grows before its lines wrap (world
+/// units); 0, the default, means no limit. A host keeps labels inside its canvas this way, as
+/// ScreenshotTool does, and a ScreenshotTool label that was wrapped there reads back with it set.
+@property (nonatomic, assign) CGFloat maxWidth;
 @property (nonatomic, assign) INKTextStyle style;
 @property (nonatomic, assign) NSTextAlignment alignment;
 /// A callout pointer from the label to pointerTarget (world). On a Background label it's a tail in

@@ -678,6 +678,10 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     NSRect worldDirty = [self worldRectForViewRect:dirtyRect];
     CGFloat opacity = self.inkLayer.opacity;
 
+    // macOS 10.14+ views don't clip to their bounds; ink past the edge mustn't paint over the
+    // host's toolbars or neighbouring views.
+    [NSGraphicsContext saveGraphicsState];
+    NSRectClip(self.bounds);
     [NSGraphicsContext saveGraphicsState];
     NSAffineTransform *pan = [NSAffineTransform transform];
     [pan translateXBy:-self.worldOffset.x * scale yBy:-self.worldOffset.y * scale];
@@ -726,6 +730,7 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
             [outline stroke];
         }
     }
+    [NSGraphicsContext restoreGraphicsState];
 }
 
 @end

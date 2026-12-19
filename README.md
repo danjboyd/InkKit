@@ -6,6 +6,8 @@ InkKit is a transparent layer that sits over your canvas. People can draw on it 
 
 It started as the markup tools of [ScreenshotTool](https://github.com/danjboyd/ScreenshotTool).
 
+![InkDemo: ink over a table of cards, with the palette above](Docs/inkdemo.png)
+
 ## Pieces
 
 | Class | What it is |
@@ -46,10 +48,12 @@ NSDictionary *plist = [ink.inkLayer plistRepresentation];
   - **Scroll wheel, pinch and other mouse buttons** go on to its next responder (the canvas), so people can zoom and pan mid-drawing.
   - **Select tool:** only presses on ink are taken; presses elsewhere still reach the canvas.
   - **Esc** finishes any typing, clears the selection, drops back to `INKToolNone`, and hands first responder back to `returnResponder` (by default, the superview).
+  - **Select tool keys:** Delete removes the selection. Arrow keys nudge it 1 screen point, or 10 with Shift. Cmd+A or Ctrl+A selects everything, and `-selectAll:` does the same for an Edit menu.
 
 **Undo.**
 - Every change made through `INKLayer` registers its inverse with the layer's `undoManager`.
 - A drag counts as one undo step: a pen stroke, an eraser pass, or a move.
+- So does a burst of arrow-key nudges less than half a second apart. The move shows at once and reaches the layer when the burst ends; call `-commitNudge` before saving.
 - The layer holds the undo manager weakly, so the host owns it.
 
 **Saved form.**
@@ -66,6 +70,30 @@ NSDictionary *plist = [ink.inkLayer plistRepresentation];
 - **Text styles:** 0 plain, 1 outline, 2 shadow, 3 background.
 - **Alignment:** 0 left, 1 centre, 2 right.
 - **Reading:** a newer `version` is refused with an error. An item of a kind this version doesn't know is skipped, and the rest still load.
+- **ScreenshotTool's strokes** (its `MarkupStroke` form, which has no `kind`) also read, as items or in a layer. Pen, highlighter, arrow and rectangle come across; steps and redactions are skipped.
+
+## On a Trellis canvas (Card Table)
+
+Card Table's `CTCanvas` subclasses Trellis's `TRCanvasView`. These notes cover what differs from the generic steps above.
+
+- **Camera.**
+  - `TRCanvasCamera` is `{offset, scale}`, with `offset` the world point at the top-left corner: the same convention as `-setWorldOffset:scale:`.
+  - Call it from the place the canvas applies a new camera, so the overlay follows every step of an animated zoom, not just the zoom and pan actions' end points. That includes a camera restored with the table.
+- **Frame.** `TRCanvasView` turns off `autoresizesSubviews`, so set `ink.frame = canvas.bounds` wherever the canvas lays itself out. Autoresizing masks on the overlay won't fire.
+- **Order.** Add the overlay last, so it sits above the cards. If cards are added later as subviews, re-add the overlay on top, or put it in a container above the canvas with the same frame.
+- **Events.**
+  - With `INKToolNone` the overlay is invisible to the mouse, so the canvas's own dragging, card selection and zoom work unchanged.
+  - With a tool on, scroll and magnify events pass through to `CTCanvas`, so zoom and pan keep working mid-drawing.
+  - Set `ink.returnResponder` to the canvas, so Esc gives it the keyboard back.
+- **Undo.** Give the layer the same undo manager the table uses for card moves; then Cmd+Z steps back through ink and cards in order.
+- **Saving.**
+  - Save on `-inkLayerDidChange:`, or on the table's own save, after calling `[ink commitNudge]`.
+  - The plist form is JSON-safe, so it can sit beside the table's JSON. Keep it under its own key, since the hub doesn't know the format yet.
+- **Your own buttons.** `INKPalette` is optional. Trellis buttons can set `ink.tool`, `ink.color` and `ink.lineWidth` directly. Listen for `INKOverlayToolDidChangeNotification`, or the `inkOverlay:didChangeTool:` delegate method, so buttons follow Esc and clicks on the active tool.
+- **Clipping.** The overlay clips its drawing to its bounds. Hosts that fill `dirtyRect` in `-drawRect:` should clip too: macOS views don't clip to their bounds by default, so a canvas can paint over a toolbar next to it.
+- **GNUstep notes.**
+  - Escape in a text view arrives as `-complete:`, and the label editor treats it as Esc.
+  - `NSEvent` has no `-scrollingDeltaX/Y` or `-magnification`. Hosts use `-deltaX/Y`, as InkDemo does.
 
 ## Building
 
@@ -79,6 +107,8 @@ NSDictionary *plist = [ink.inkLayer plistRepresentation];
   - `make -f Makefile.macos demo` builds `build/InkDemo`.
 
 `Examples/InkDemo.m` is a small table with cards. You can pan it by dragging or scrolling, zoom it with Ctrl+scroll or a pinch, and draw on it with the palette.
+
+`InkDemo --snapshot out.png` draws sample ink into the window without showing it, and writes the window to a PNG; `Docs/inkdemo.png` was made that way.
 
 ## Licence
 

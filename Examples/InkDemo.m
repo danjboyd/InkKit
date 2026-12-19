@@ -23,6 +23,9 @@
 // above. Drag the background to pan, scroll to pan, Ctrl/Command+scroll or pinch to zoom.
 // Ink is saved to InkDemo.plist in the working directory when the window closes, and read back
 // on launch.
+//
+// InkDemo --snapshot out.png draws sample ink into the window without showing it, writes the
+// window's contents as a PNG and quits (for review on machines with no screen to spare).
 
 #import <AppKit/AppKit.h>
 #import "InkKit.h"
@@ -69,7 +72,7 @@
 
 - (void)drawRect:(NSRect)dirtyRect {
     [[NSColor colorWithDeviceRed:0.16 green:0.36 blue:0.24 alpha:1.0] setFill];
-    NSRectFill(dirtyRect);
+    NSRectFill(NSIntersectionRect(dirtyRect, self.bounds)); // macOS views no longer clip to bounds
     NSArray *cards = @[ @[@"Card A", @40, @40], @[@"Card B", @320, @80], @[@"Card C", @160, @260] ];
     for (NSArray *card in cards) {
         NSRect rect = [self viewRectForWorldRect:NSMakeRect([card[1] doubleValue], [card[2] doubleValue], 200, 120)];
@@ -131,6 +134,8 @@
 @property (nonatomic, strong) DemoCanvas *canvas;
 @property (nonatomic, strong) INKOverlayView *overlay;
 @property (nonatomic, strong) INKPalette *palette;
+/// Set for --snapshot: where to write the PNG.
+@property (nonatomic, copy) NSString *snapshotPath;
 @end
 
 @implementation DemoController
@@ -162,7 +167,7 @@
 
     self.overlay = [[INKOverlayView alloc] initWithFrame:self.canvas.bounds];
     self.overlay.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile:[self savePath]];
+    NSDictionary *saved = self.snapshotPath ? nil : [NSDictionary dictionaryWithContentsOfFile:[self savePath]];
     INKLayer *layer = saved ? [INKLayer layerWithPlistRepresentation:saved error:NULL] : nil;
     self.overlay.inkLayer = layer ?: [[INKLayer alloc] init];
     self.overlay.inkLayer.undoManager = self.window.undoManager;
@@ -171,9 +176,87 @@
     self.palette.overlay = self.overlay;
     [self canvasCameraDidChange:self.canvas];
 
+    if (self.snapshotPath) {
+        [self writeSnapshot];
+        return;
+    }
     [self buildMenu];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
+}
+
+/// Sample ink over the demo's cards, the camera zoomed a little, one item selected.
+- (void)addSampleInk {
+    INKLayer *layer = self.overlay.inkLayer;
+    NSColor *red = [NSColor colorWithDeviceRed:0.85 green:0.15 blue:0.15 alpha:1.0];
+    NSColor *blue = [NSColor colorWithDeviceRed:0.1 green:0.35 blue:0.85 alpha:1.0];
+
+    INKStroke *highlight = [[INKStroke alloc] initWithType:INKStrokeTypeHighlighter
+                                                     color:[NSColor colorWithDeviceRed:1.0 green:0.85 blue:0.0 alpha:1.0]
+                                                 lineWidth:14.0];
+    [highlight addPoint:NSMakePoint(50, 58)];
+    [highlight addPoint:NSMakePoint(110, 58)];
+    [layer addItem:highlight actionName:nil];
+
+    INKStroke *squiggle = [[INKStroke alloc] initWithType:INKStrokeTypePen color:red lineWidth:3.0];
+    for (NSInteger i = 0; i <= 40; i++) {
+        CGFloat x = 60 + i * 4.0;
+        [squiggle addPoint:NSMakePoint(x, 125 + sin(i * 0.45) * 10.0)];
+    }
+    [layer addItem:squiggle actionName:nil];
+
+    INKStroke *arrow = [[INKStroke alloc] initWithType:INKStrokeTypeArrow color:blue lineWidth:4.0];
+    [arrow setStartPoint:NSMakePoint(250, 230) endPoint:NSMakePoint(330, 150)];
+    arrow.outlined = YES;
+    [layer addItem:arrow actionName:nil];
+
+    INKStroke *box = [[INKStroke alloc] initWithType:INKStrokeTypeRectangle color:red lineWidth:3.0];
+    [box setStartPoint:NSMakePoint(150, 250) endPoint:NSMakePoint(370, 390)];
+    [layer addItem:box actionName:nil];
+
+    INKText *note = [[INKText alloc] initWithText:@"Ship this one first" font:[NSFont boldSystemFontOfSize:18.0]
+                                            color:blue origin:NSMakePoint(330, 220)];
+    note.style = INKTextStyleOutline;
+    [layer addItem:note actionName:nil];
+
+    INKText *sticky = [[INKText alloc] initWithText:@"InkKit draws in world coordinates, so ink stays on the cards as you pan and zoom."
+                                               font:[NSFont systemFontOfSize:13.0]
+                                              color:[NSColor colorWithDeviceRed:1.0 green:0.93 blue:0.55 alpha:1.0]
+                                             origin:NSMakePoint(560, 60)];
+    sticky.style = INKTextStyleBackground;
+    sticky.widthIsFixed = YES;
+    sticky.boxSize = NSMakeSize(180.0, 1.0);
+    [sticky fitToText];
+    [layer addItem:sticky actionName:nil];
+
+    self.canvas.offset = NSMakePoint(10, -10);
+    self.canvas.scale = 1.15;
+    [self canvasCameraDidChange:self.canvas];
+    self.overlay.tool = INKToolSelect;
+    [self.overlay selectItems:@[arrow]];
+}
+
+- (void)writeSnapshot {
+    [self addSampleInk];
+    NSView *content = self.window.contentView;
+    [content layoutSubtreeIfNeeded];
+    NSBitmapImageRep *rep = [content bitmapImageRepForCachingDisplayInRect:content.bounds];
+    NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:context];
+    [[NSColor windowBackgroundColor] setFill];
+    NSRectFill(content.bounds);
+    [NSGraphicsContext restoreGraphicsState];
+    // Controls draw through this path in an offscreen window; -cacheDisplayInRect: leaves them out.
+    [content displayRectIgnoringOpacity:content.bounds inContext:context];
+#if defined(GNUSTEP)
+    NSData *png = [rep representationUsingType:NSPNGFileType properties:@{}];
+#else
+    NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+#endif
+    BOOL ok = [png writeToFile:self.snapshotPath atomically:YES];
+    fprintf(ok ? stdout : stderr, "%s %s\n", ok ? "wrote" : "could not write", self.snapshotPath.UTF8String);
+    exit(ok ? 0 : 1);
 }
 
 - (void)buildMenu {
@@ -211,6 +294,13 @@ int main(int argc, const char *argv[]) {
         NSApplication *app = [NSApplication sharedApplication];
         app.activationPolicy = NSApplicationActivationPolicyRegular;
         DemoController *controller = [[DemoController alloc] init];
+        NSArray<NSString *> *arguments = [[NSProcessInfo processInfo] arguments];
+        NSUInteger flag = [arguments indexOfObject:@"--snapshot"];
+        if (flag != NSNotFound && flag + 1 < arguments.count) {
+            controller.snapshotPath = arguments[flag + 1];
+            // No Dock icon, no window on screen.
+            app.activationPolicy = NSApplicationActivationPolicyProhibited;
+        }
         app.delegate = controller;
         [app run];
     }

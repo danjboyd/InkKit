@@ -1478,7 +1478,9 @@ static void TestSpeedWithManyItems(void) {
     // Generous budgets, for slow CI machines and GNUstep: these catch an accidental O(n²), not a few percent.
     CHECK(full < 1.0, @"a full view of a busy table draws in under a second (%.3f s)", full);
     CHECK(small / 20 < full * 0.5 + 0.01, @"a small redraw costs much less than a full one (%.4f vs %.3f s)", small / 20, full);
-    CHECK(hitTests < 1.0, @"1,000 hit tests in under a second (%.3f s)", hitTests);
+    // Measured 2026-12-19: macOS 0.22 s, MSYS2 VM 0.35–0.45 s, Linux under Xvfb 1.1–1.3 s. Before the
+    // stroke-extent cache it was 4.2 s on the Mac, so 3 s still catches that.
+    CHECK(hitTests < 3.0, @"1,000 hit tests in under three seconds (%.3f s)", hitTests);
     CHECK(marquee < 0.5, @"100 drag-selects in under half a second (%.3f s)", marquee);
     CHECK(saved < 3.0, @"saving and loading 5,500 items in under three seconds (%.3f s)", saved);
 }

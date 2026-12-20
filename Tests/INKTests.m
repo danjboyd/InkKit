@@ -828,14 +828,7 @@ static NSArray *Comparable(NSArray *entries) {
     NSMutableArray *result = [[NSMutableArray alloc] init];
     for (NSDictionary *entry in entries) {
         NSMutableDictionary *copy = [entry mutableCopy];
-        if (copy[@"text"]) {
-            // Heights are always measured; a fixed width is kept.
-            id box = copy[@"boxSize"];
-            [copy removeObjectForKey:@"boxSize"];
-            if ([copy[@"widthIsFixed"] boolValue] && [box isKindOfClass:[NSArray class]] && [box count] == 2) {
-                copy[@"boxWidth"] = box[0];
-            }
-        }
+        // Labels' boxes are kept as saved, as ScreenshotTool reopens them, so every key compares.
         if ([copy[@"fontName"] isKindOfClass:[NSString class]] && !INKFontNamed(copy[@"fontName"], 12.0)) {
             [copy removeObjectForKey:@"fontName"];
         }
@@ -1249,7 +1242,25 @@ static void TestScreenshotToolWrappedLabel(void) {
     CHECK(label.measuredSize.height > [label lineHeight] * 1.5, @"and wraps over several lines (%@)",
           NSStringFromSize(label.measuredSize));
     INKText *again = [INKText textWithPlistRepresentation:[label plistRepresentation]];
-    CHECK(Near(again.maxWidth, 120) && NSEqualSizes(again.boxSize, label.boxSize), @"its limit survives InkKit's form too");
+    CHECK(Near(again.maxWidth, 120) && again.boxSize.width <= 120.5 && again.measuredSize.height > [again lineHeight] * 1.5,
+          @"its limit survives InkKit's form too, where the box fits the text (%@)", NSStringFromSize(again.boxSize));
+    CHECK(NSEqualSizes(label.boxSize, NSMakeSize(120, 60)) &&
+              [[label plistRepresentation][@"boxSize"] isEqual:@[@120, @60]],
+          @"read from ScreenshotTool's form, the box stays as saved, as ScreenshotTool reopens it (%@)", NSStringFromSize(label.boxSize));
+
+    // A box saved shorter than its text (a project from a platform whose font measures smaller):
+    // ScreenshotTool draws the text clipped to the box, and so does InkKit.
+    NSDictionary *squat = @{ @"text": @"Top line\nBottom line", @"fontName": font.fontName, @"fontSize": @18, @"color": @"0,0,0,1",
+                             @"origin": @[@10, @10], @"boxSize": @[@120, @24], @"widthIsFixed": @NO, @"style": @0, @"alignment": @0,
+                             @"hasPointer": @NO, @"pointerTarget": @[@0, @0] };
+    INKLayer *squatLayer = [INKLayer layerWithScreenshotToolProject:@{ @"format": @"screenshottool-project", @"version": @1,
+                                                                        @"strokes": @[], @"texts": @[squat] } error:NULL];
+    INKText *squatText = (INKText *)squatLayer.items.firstObject;
+    NSBitmapImageRep *squatRep = RenderUnflipped(squatLayer, NSMakeSize(200, 100));
+    CHECK(NSEqualSizes(squatText.boxSize, NSMakeSize(120, 24)) && InkInRows(squatRep, NSMakeRect(10, 10, 120, 14)) > 5.0 &&
+              InkInRows(squatRep, NSMakeRect(10, 36, 120, 20)) < 0.5,
+          @"a box saved too short for its text stays as saved, and the text is clipped to it, as in ScreenshotTool (%@)",
+          NSStringFromSize(squatText.boxSize));
 
     NSMutableDictionary *shortOne = [entry mutableCopy];
     shortOne[@"text"] = @"Short";

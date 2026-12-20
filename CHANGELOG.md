@@ -11,6 +11,8 @@ Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Befo
   - It always draws fully opaque, whatever the layer's opacity. Without a source it draws an opaque grey block.
   - With it and `INKStepItem` registered, every entry of a ScreenshotTool project reads as a real item; none is left preserved. InkDemo registers it.
 
+- **ScreenshotTool labels keep their saved box.** A label read from ScreenshotTool's form (no `kind`) keeps its saved `boxSize` as it stands, and its text is measured and clipped inside it, as ScreenshotTool reopens it. v0.3.0 re-fitted the box to the text, so a project saved where fonts measure differently, or written by hand, changed size and saved back different. Editing the text or font still fits the box afresh. A headless check against ScreenshotTool 0.5.0's own label code: 16 labels, editor-made and with shortened boxes, every style and alignment, all pixel-identical.
+
 ## v0.3.0 (2026-12-19, 382279a)
 
 

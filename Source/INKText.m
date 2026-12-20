@@ -514,6 +514,17 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
             [text fitToText];
         }
     }
+    if (!kind) {
+        // ScreenshotTool reopens a label with its saved box as it stands, measuring the text inside
+        // it, and draws the text clipped to that box. Do the same, so a project looks and saves the
+        // same: a box saved where fonts measure differently (another platform) or by hand stays as
+        // saved. Editing the text or font fits it afresh.
+        NSPoint saved = INKPointFromPair(dictionary[@"boxSize"], NSZeroPoint);
+        if (saved.x >= 1.0 && saved.y >= 1.0) {
+            text.boxSize = NSMakeSize(saved.x, saved.y);
+            text.measuredSize = [text measureForWrapWidth:saved.x];
+        }
+    }
     return text;
 }
 

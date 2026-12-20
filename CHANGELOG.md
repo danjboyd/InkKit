@@ -4,7 +4,15 @@ Last updated: 2026-12-19.
 
 Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Before tagging, set `VERSION` in GNUmakefile to the tag's version.
 
-## Unreleased (main, heading for v0.3.0)
+## Unreleased (main)
+
+- **Example:** `Examples/INKRedactItem`, ScreenshotTool's redaction as a custom item kind (`screenshottool-stroke-5`).
+  - It shows the image between its corners as a mosaic of 10-pixel cells, each the average of the pixels under it, as ScreenshotTool 0.5.0 does. The host gives it the image's pixels with `-setSource:`.
+  - It always draws fully opaque, whatever the layer's opacity. Without a source it draws an opaque grey block.
+  - With it and `INKStepItem` registered, every entry of a ScreenshotTool project reads as a real item; none is left preserved. InkDemo registers it.
+
+## v0.3.0 (2026-12-19, 382279a)
+
 
 - **GNUmakefile `VERSION`** is 0.3.0. The v0.2.0 tag still says 0.1.0 there, so GNUstep builds of v0.2.0 name the library 0.1.0; the code is v0.2.0's.
 - **ScreenshotTool projects without loss** (5a0089a):

@@ -25,6 +25,7 @@
 #import <AppKit/AppKit.h>
 #import "InkKit.h"
 #import "INKStepItem.h"
+#import "INKRedactItem.h"
 
 static NSInteger gChecks = 0;
 static NSInteger gFailures = 0;
@@ -1402,6 +1403,141 @@ static void TestStepItemExample(void) {
     [INKLayer registerItemClass:nil forKind:INKStepItemKind];
 }
 
+/// The average of source pixels [x0,x1)×[y0,y1), taken in the source's own colour space (as
+/// ScreenshotTool's mosaic is) and then shown in device RGB, 0–1.
+static void AverageOf(NSBitmapImageRep *rep, NSInteger x0, NSInteger y0, NSInteger x1, NSInteger y1, double out[4]) {
+    double sums[4] = {0, 0, 0, 0};
+    NSInteger count = 0;
+    for (NSInteger y = y0; y < y1; y++) {
+        for (NSInteger x = x0; x < x1; x++) {
+            NSColor *c = [rep colorAtX:x y:y];
+            BOOL gray = c.numberOfComponents < 3;
+            CGFloat parts[4] = {0, 0, 0, 1};
+            [c getComponents:parts];
+            sums[0] += parts[0];
+            sums[1] += gray ? parts[0] : parts[1];
+            sums[2] += gray ? parts[0] : parts[2];
+            sums[3] += gray ? parts[1] : (c.numberOfComponents > 3 ? parts[3] : 1.0);
+            count++;
+        }
+    }
+    double mean[4];
+    for (int k = 0; k < 4; k++) {
+        mean[k] = count ? sums[k] / count : 0.0;
+    }
+    NSColor *average = [NSColor colorWithDeviceRed:mean[0] green:mean[1] blue:mean[2] alpha:mean[3]];
+#if !defined(GNUSTEP)
+    if (rep.colorSpace.colorSpaceModel == NSColorSpaceModelRGB) {
+        CGFloat components[4] = { mean[0], mean[1], mean[2], mean[3] };
+        average = [NSColor colorWithColorSpace:rep.colorSpace components:components count:4];
+    }
+#endif
+    average = [average colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]] ?: average;
+    out[0] = average.redComponent;
+    out[1] = average.greenComponent;
+    out[2] = average.blueComponent;
+    out[3] = average.alphaComponent;
+}
+
+static void TestRedactItemExample(void) {
+    [INKLayer registerItemClass:[INKRedactItem class] forKind:INKRedactItemKind];
+    NSDictionary *project = LoadFixture(@"redaction-sample.screenshottool");
+    INKLayer *layer = project ? [INKLayer layerWithScreenshotToolProject:project error:NULL] : nil;
+    NSMutableArray<INKRedactItem *> *redactions = [[NSMutableArray alloc] init];
+    for (id<INKItem> item in layer.items) {
+        if ([(NSObject *)item isKindOfClass:[INKRedactItem class]]) {
+            [redactions addObject:(INKRedactItem *)item];
+        }
+    }
+    CHECK(redactions.count == 1 && NSEqualRects([redactions.firstObject rect], NSMakeRect(110, 38, 220, 30)),
+          @"the fixture's redaction reads as an INKRedactItem (%lu)", (unsigned long)redactions.count);
+    NSDictionary *saved = [layer screenshotToolProjectWithImageData:nil imageSize:NSMakeSize(600, 300)];
+    CHECK([saved[@"strokes"] isEqual:project[@"strokes"]], @"and saves back unchanged, in place\n%@", saved[@"strokes"]);
+    CHECK([[INKOverlayView descriptionForItem:redactions.firstObject] isEqualToString:@"Redaction"], @"a redaction describes itself");
+
+    NSDictionary *both = LoadFixture(@"labels-steps-redactions.screenshottool");
+    INKLayer *other = both ? [INKLayer layerWithScreenshotToolProject:both error:NULL] : nil;
+    BOOL preserved = NO;
+    for (id<INKItem> item in other.items) {
+        if ([(NSObject *)item isKindOfClass:[INKRedactItem class]]) {
+            continue;
+        }
+        NSInteger type = [[item plistRepresentation][@"type"] integerValue];
+        preserved = preserved || type == 5;
+    }
+    CHECK(other && !preserved, @"no redaction is left as a preserved item once the class is registered");
+
+    if (redactions.count != 1) {
+        [INKLayer registerItemClass:nil forKind:INKRedactItemKind];
+        return;
+    }
+    INKRedactItem *redaction = redactions.firstObject;
+    NSData *png = [[NSData alloc] initWithBase64EncodedString:project[@"image"] options:NSDataBase64DecodingIgnoreUnknownCharacters];
+    NSBitmapImageRep *source = png ? [[NSBitmapImageRep alloc] initWithData:png] : nil;
+    CHECK(source.pixelsWide == 600 && source.pixelsHigh == 300, @"the fixture's image reads");
+    NSSize size = NSMakeSize(600, 300);
+
+    // Without a source: an opaque grey block, so nothing shows either way.
+    INKLayer *alone = [[INKLayer alloc] initWithItems:@[redaction]];
+    NSBitmapImageRep *blank = RenderUnflipped(alone, size);
+    NSColor *grey = DevicePixel(blank, size, 200, 50);
+    CHECK(grey.alphaComponent > 0.99 && fabs(grey.redComponent - 0.5) < 0.02, @"no source: opaque grey (%@)", grey);
+    CHECK(DevicePixel(blank, size, 100, 50).alphaComponent < 0.01, @"and nothing beside it");
+
+    // With the source: each 10-pixel cell from the rect's corner is the average under it.
+    redaction.source = source;
+    alone.opacity = 0.3;
+    NSBitmapImageRep *rep = RenderUnflipped(alone, size);
+    NSInteger worst = 0;
+    BOOL opaque = YES;
+    for (NSInteger row = 0; row < 3; row++) {
+        for (NSInteger column = 0; column < 22; column++) {
+            NSInteger x0 = 110 + column * 10, y0 = 38 + row * 10;
+            double want[4];
+            AverageOf(source, x0, y0, x0 + 10, y0 + 10, want);
+            for (NSInteger dy = 1; dy < 10; dy += 4) {
+                for (NSInteger dx = 1; dx < 10; dx += 4) {
+                    NSColor *got = DevicePixel(rep, size, x0 + dx, y0 + dy);
+                    worst = MAX(worst, lround(fabs(got.redComponent - want[0]) * 255.0));
+                    worst = MAX(worst, lround(fabs(got.greenComponent - want[1]) * 255.0));
+                    worst = MAX(worst, lround(fabs(got.blueComponent - want[2]) * 255.0));
+                    opaque = opaque && got.alphaComponent > 0.99;
+                }
+            }
+        }
+    }
+    CHECK(worst <= 2, @"every cell is the average of the pixels under it, as ScreenshotTool's mosaic (worst %ld levels)", (long)worst);
+    CHECK(opaque, @"fully opaque even on a layer at opacity 0.3: a see-through redaction would show what it hides");
+    CHECK(DevicePixel(rep, size, 105, 50).alphaComponent < 0.01 && DevicePixel(rep, size, 200, 72).alphaComponent < 0.01,
+          @"nothing outside the rect");
+
+    // Hit testing, moving, copying.
+    CHECK([redaction containsPoint:NSMakePoint(200, 50) tolerance:0] && ![redaction containsPoint:NSMakePoint(200, 75) tolerance:0] &&
+              [redaction containsPoint:NSMakePoint(200, 70) tolerance:3],
+          @"hit anywhere inside its rect, plus the tolerance");
+    INKRedactItem *copy = [redaction copy];
+    CHECK(copy.source == source && NSEqualRects([copy rect], [redaction rect]), @"a copy shares the source and the rect");
+    [copy translateBy:NSMakePoint(-100, 200)];
+    CHECK(NSEqualPoints(copy.startPoint, NSMakePoint(10, 238)) && NSEqualPoints(copy.endPoint, NSMakePoint(230, 268)) &&
+              NSEqualRects([redaction rect], NSMakeRect(110, 38, 220, 30)),
+          @"moving a copy moves its corners, not the original's");
+    NSBitmapImageRep *moved = RenderUnflipped([[INKLayer alloc] initWithItems:@[copy]], size);
+    double want[4];
+    AverageOf(source, 10, 238, 20, 248, want);
+    NSColor *first = DevicePixel(moved, size, 15, 243);
+    CHECK(fabs(first.redComponent - want[0]) < 0.01 && fabs(first.blueComponent - want[2]) < 0.01,
+          @"and its mosaic is of the image where it now is (%@)", first);
+
+    // Corners saved in the order drawn, even dragged up and to the left.
+    INKRedactItem *backwards = [[INKRedactItem alloc] initWithStartPoint:NSMakePoint(50, 40) endPoint:NSMakePoint(20, 10)];
+    NSDictionary *plist = [backwards plistRepresentation];
+    INKRedactItem *read = (INKRedactItem *)[INKLayer itemWithPlistRepresentation:plist];
+    CHECK([(NSObject *)read isKindOfClass:[INKRedactItem class]] && NSEqualRects([read rect], NSMakeRect(20, 10, 30, 30)) &&
+              NSEqualPoints(read.startPoint, NSMakePoint(50, 40)) && [[read plistRepresentation] isEqual:plist],
+          @"a redaction dragged backwards round-trips with its corners as drawn");
+    [INKLayer registerItemClass:nil forKind:INKRedactItemKind];
+}
+
 static double Seconds(void (^block)(void)) {
     NSDate *start = [NSDate date];
     block();
@@ -1645,6 +1781,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestAccessibility);
         RUN(TestHostActionNames);
         RUN(TestStepItemExample);
+        RUN(TestRedactItemExample);
         RUN(TestSpeedWithManyItems);
         RUN(TestTextEditingHooks);
         printf("%ld checks, %ld failed\n", (long)gChecks, (long)gFailures);

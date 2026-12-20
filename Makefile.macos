@@ -13,14 +13,14 @@ build/%.o: Source/%.m $(wildcard Source/*.h)
 build/libInkKit.a: $(OBJECTS)
 	libtool -static -o $@ $^
 
-build/INKTests: Tests/INKTests.m Examples/INKStepItem.m build/libInkKit.a
-	$(CC) $(CFLAGS) -IExamples Tests/INKTests.m Examples/INKStepItem.m build/libInkKit.a -framework AppKit -o $@
+build/INKTests: Tests/INKTests.m Examples/INKStepItem.m Examples/INKRedactItem.m build/libInkKit.a
+	$(CC) $(CFLAGS) -IExamples Tests/INKTests.m Examples/INKStepItem.m Examples/INKRedactItem.m build/libInkKit.a -framework AppKit -o $@
 
 check: build/INKTests
 	./build/INKTests
 
-build/InkDemo: Examples/InkDemo.m Examples/INKStepItem.m build/libInkKit.a
-	$(CC) $(CFLAGS) Examples/InkDemo.m Examples/INKStepItem.m build/libInkKit.a -framework AppKit -o $@
+build/InkDemo: Examples/InkDemo.m Examples/INKStepItem.m Examples/INKRedactItem.m build/libInkKit.a
+	$(CC) $(CFLAGS) Examples/InkDemo.m Examples/INKStepItem.m Examples/INKRedactItem.m build/libInkKit.a -framework AppKit -o $@
 
 demo: build/InkDemo
 

@@ -30,6 +30,7 @@
 #import <AppKit/AppKit.h>
 #import "InkKit.h"
 #import "INKStepItem.h"
+#import "INKRedactItem.h"
 
 @class DemoCanvas;
 
@@ -148,6 +149,7 @@
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     // A host's own item kind (Examples/INKStepItem): ScreenshotTool's numbered steps read and draw.
     [INKLayer registerItemClass:[INKStepItem class] forKind:INKStepItemKind];
+    [INKLayer registerItemClass:[INKRedactItem class] forKind:INKRedactItemKind];
     self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 100, 900, 640)
                                               styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                                          NSWindowStyleMaskResizable)

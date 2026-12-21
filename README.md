@@ -128,6 +128,16 @@ Card Table's `CTCanvas` subclasses Trellis's `TRCanvasView`. These notes cover w
 
 `InkDemo --snapshot out.png` draws sample ink into the window without showing it, and writes the window to a PNG; `Docs/inkdemo.png` was made that way.
 
+## Testing drawing offscreen on GNUstep
+
+Host apps that check InkKit's drawing in pixel tests should render differently on GNUstep than on macOS:
+
+- **Create the application first.** Call `[NSApplication sharedApplication]` before anything touches fonts (text items, labels). Otherwise GNUstep throws "fontEnumeratorClass unset".
+- **Don't draw into a `+graphicsContextWithBitmapImageRep:` context on GNUstep.** Its cairo backend copies the drawing back into the rep only on `-flushGraphics`, and that flush crashes in `XFlush` when there's no display. Without the flush, the rep stays blank.
+- **Lock focus on an `NSImage` instead,** draw, and read the pixels back with `-[NSBitmapImageRep initWithFocusedViewRect:]` before `-unlockFocus`. On macOS a bitmap-rep context works as usual.
+
+`Render()` and `RenderUnflipped()` in `Tests/INKTests.m` show both paths.
+
 ## Licence
 
 GNU Lesser General Public License, version 2.1 or later. See `COPYING`.

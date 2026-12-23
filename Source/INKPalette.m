@@ -17,6 +17,7 @@ static const CGFloat INKPaletteGap = 3.0;
 static const CGFloat INKPaletteThemePadding = 5.0;
 
 #if defined(GNUSTEP)
+#import <GNUstepGUI/GSTheme.h>
 static CGFloat INKPaletteTitleWidth(NSString *title, NSFont *font) {
     return [title sizeWithAttributes:@{NSFontAttributeName: font ?: [NSFont systemFontOfSize:12.0]}].width;
 }
@@ -54,10 +55,18 @@ static CGFloat INKPaletteTitleWidth(NSString *title, NSFont *font) {
 - (NSSize)cellSize {
     NSSize size = [super cellSize];
     NSString *sample = @"Highlighter";
-    NSPopUpButtonCell *probe = [[NSPopUpButtonCell alloc] initTextCell:sample pullsDown:[self pullsDown]];
-    [probe addItemWithTitle:sample];
-    probe.font = self.font;
-    CGFloat chrome = [probe cellSize].width - INKPaletteTitleWidth(sample, self.font);
+    // Measured once per theme, kind and font: GNUstep gives each new pop-up a menu with windows of its own,
+    // and cellSize is asked for on every layout and drawing.
+    static NSMutableDictionary<NSString *, NSNumber *> *measured;
+    if (!measured) measured = [NSMutableDictionary dictionary];
+    NSString *key = [NSString stringWithFormat:@"%@|%d|%@|%g", [[GSTheme theme] name], (int)[self pullsDown], [self.font fontName], [self.font pointSize]];
+    if (!measured[key]) {
+        NSPopUpButtonCell *probe = [[NSPopUpButtonCell alloc] initTextCell:sample pullsDown:[self pullsDown]];
+        [probe addItemWithTitle:sample];
+        probe.font = self.font;
+        measured[key] = @([probe cellSize].width - INKPaletteTitleWidth(sample, self.font));
+    }
+    CGFloat chrome = [measured[key] doubleValue];
     CGFloat content = self.fittingImageWidth > 0.0 ? self.fittingImageWidth
         : INKPaletteTitleWidth(self.fittingTitle ?: @"More", self.font);
     size.width = ceil(content + MAX(18.0, chrome));

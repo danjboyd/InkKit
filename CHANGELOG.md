@@ -15,6 +15,7 @@ Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Befo
   - The bar centres in any height and follows light, dark and GNUstep theme changes.
   - Tool, More, undo and redo controls show ScreenshotTool's SVG icons, embedded as 1×/2× masks. Drawn by Daniel Boyd for ScreenshotTool (`GPL-2.0-or-later`), they are also licensed under `LGPL-2.1-or-later` for InkKit, by the author's permission, 2026-12-23. A host can replace tool icons through `iconForTool`; the tool's name stays the tooltip and accessibility label.
   - Every control is sized from what it shows, so the bar fits 330 points in GNUstep's own look, Adwaita and Cromatica. The colour button is a swatch of the current colour.
+  - On GNUstep, the pop-ups' theme bezel is measured once per theme and font. It was measured with a new pop-up, menu and windows included, every time a size was asked for, which slowed the whole host app.
 - **Tests:** `INK_TEST_ONLY=<name>` runs only the matching tests.
 
 - **Drawing redraws only the stroke's area.** While you drag with the pen, highlighter, arrow or rectangle, the overlay asks to redraw only the new segment or the shape's old and new area, not the whole view. The overlay is transparent, so a whole-view redraw also repainted the host's canvas under it on every mouse event. Tested in TestLiveStrokeRedrawsOnlyItsArea.

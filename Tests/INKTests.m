@@ -22,6 +22,7 @@
 // InkKit's tests: a plain tool, no test framework, so it runs the same on GNUstep and Cocoa.
 // Exit status 0 when every check passes.
 
+#import <objc/runtime.h>
 #import <AppKit/AppKit.h>
 #import "InkKit.h"
 #import "INKStepItem.h"
@@ -1833,6 +1834,55 @@ static void TestOverlayRendering(void) {
 - (void)redo:(id)sender { }
 @end
 
+#if defined(GNUSTEP)
+// Each pop-up GNUstep makes has a menu with windows of its own, so measuring the bar mustn't make any.
+static void TestPaletteMeasuresWithoutPopUps(void) {
+    INKPalette *palette = [[INKPalette alloc] initWithFrame:NSMakeRect(0, 0, 420, 43)];
+    CGFloat width = [palette preferredSize].width;
+    __block int made = 0;
+    SEL sel = @selector(initTextCell:pullsDown:);
+    Method method = class_getInstanceMethod([NSPopUpButtonCell class], sel);
+    IMP real = method_getImplementation(method);
+    method_setImplementation(method, imp_implementationWithBlock(^id(id cell, NSString *title, BOOL pullsDown) {
+        made++;
+        return ((id (*)(id, SEL, NSString *, BOOL))real)(cell, sel, title, pullsDown);
+    }));
+    CGFloat again = width;
+    for (int i = 0; i < 20; i++) again = [palette preferredSize].width;
+    method_setImplementation(method, real);
+    CHECK(made == 0, @"measuring the palette 20 times makes no pop-ups (%d)", made);
+    CHECK(Near(again, width), @"and its width stays the same (%g, then %g)", width, again);
+
+    // The kept number is only the bezel; a new title or font must still change the width.
+    NSPopUpButtonCell *sizeCell = [[palette valueForKey:@"sizeButton"] cell];
+    NSFont *font = sizeCell.font;
+    CGFloat shortWidth = [sizeCell cellSize].width;
+    made = 0;
+    method_setImplementation(method, imp_implementationWithBlock(^id(id cell, NSString *title, BOOL pullsDown) {
+        made++;
+        return ((id (*)(id, SEL, NSString *, BOOL))real)(cell, sel, title, pullsDown);
+    }));
+    [sizeCell setValue:@"Highlighter" forKey:@"fittingTitle"];
+    CGFloat longWidth = [sizeCell cellSize].width;
+    CGFloat titleGrowth = [@"Highlighter" sizeWithAttributes:@{NSFontAttributeName: font}].width
+        - [@"XL" sizeWithAttributes:@{NSFontAttributeName: font}].width;
+    int madeForTitle = made;
+    sizeCell.font = [NSFont systemFontOfSize:font.pointSize + 6.0];
+    CGFloat biggerWidth = [sizeCell cellSize].width;
+    for (int i = 0; i < 5; i++) [sizeCell cellSize];
+    int madeForFont = made - madeForTitle;
+    method_setImplementation(method, real);
+    sizeCell.font = font;
+    [sizeCell setValue:@"XL" forKey:@"fittingTitle"];
+    CHECK(madeForTitle == 0 && fabs(longWidth - shortWidth - titleGrowth) <= 1.0,
+          @"a longer title widens the kept measure by the title alone (%g to %g, title +%g, %d pop-ups)",
+          shortWidth, longWidth, titleGrowth, madeForTitle);
+    CHECK(madeForFont == 1 && biggerWidth > longWidth,
+          @"a new font is measured once, then kept (%d pop-ups, %g to %g)", madeForFont, longWidth, biggerWidth);
+    CHECK(Near([sizeCell cellSize].width, shortWidth), @"the old title and font give the old width again");
+}
+#endif
+
 static void TestPalette(void) {
     INKOverlayView *overlay = MakeOverlay();
     INKPalette *palette = [[INKPalette alloc] initWithFrame:NSMakeRect(0, 0, 1300, 43)];
@@ -2084,6 +2134,9 @@ int main(int argc, const char *argv[]) {
         RUN(TestOverlayText);
         RUN(TestOverlayRendering);
         RUN(TestPalette);
+#if defined(GNUSTEP)
+        RUN(TestPaletteMeasuresWithoutPopUps);
+#endif
         RUN(TestDeviceRGBColor);
         RUN(TestCameraMovesMidStroke);
         RUN(TestTextEditingFollowsCamera);

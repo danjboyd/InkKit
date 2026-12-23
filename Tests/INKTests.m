@@ -280,6 +280,57 @@ static void TestLayerUndo(void) {
 
 #pragma mark Overlay
 
+static INKOverlayView *MakeOverlay(void);
+
+@interface HostStroke : INKStroke
+@end
+@implementation HostStroke
+@end
+
+@interface StrokeHost : NSObject <INKOverlayViewDelegate>
+@property (nonatomic, assign) BOOL supplyStroke;
+@property (nonatomic, assign) BOOL commitInHost;
+@property (nonatomic, strong) INKStroke *lastStroke;
+@end
+@implementation StrokeHost
+- (INKStroke *)inkOverlay:(INKOverlayView *)overlay strokeForTool:(INKTool)tool {
+    if (!self.supplyStroke) return nil;
+    BOOL pen = tool == INKToolPen;
+    return [[HostStroke alloc] initWithType:(pen ? INKStrokeTypePen : INKStrokeTypeHighlighter)
+                                   color:(pen ? overlay.color : overlay.highlighterColor)
+                               lineWidth:(pen ? overlay.lineWidth : overlay.highlighterWidth)];
+}
+- (BOOL)inkOverlay:(INKOverlayView *)overlay shouldCommitStroke:(INKStroke *)stroke {
+    self.lastStroke = stroke;
+    return !self.commitInHost;
+}
+@end
+
+static void TestHostStrokeHooks(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    StrokeHost *host = [[StrokeHost alloc] init];
+    overlay.delegate = host;
+    overlay.tool = INKToolPen;
+    Grouped(overlay.inkLayer.undoManager, ^{
+        [overlay pressAtViewPoint:NSMakePoint(10, 20) clickCount:1 shift:NO];
+        [overlay releaseAtViewPoint:NSMakePoint(30, 40)];
+    });
+    CHECK(overlay.inkLayer.items.count == 1 &&
+          [(NSObject *)overlay.inkLayer.items[0] isMemberOfClass:[INKStroke class]],
+          @"nil factory and YES commit keep InkKit behavior");
+    CHECK(host.lastStroke == overlay.inkLayer.items[0], @"commit hook receives the completed stroke");
+
+    host.supplyStroke = YES;
+    host.commitInHost = YES;
+    overlay.tool = INKToolHighlighter;
+    [overlay pressAtViewPoint:NSMakePoint(12, 22) clickCount:1 shift:NO];
+    [overlay dragToViewPoint:NSMakePoint(24, 30)];
+    [overlay releaseAtViewPoint:NSMakePoint(36, 44)];
+    CHECK([host.lastStroke isKindOfClass:[HostStroke class]] && host.lastStroke.points.count == 3,
+          @"custom subclass receives all drag points");
+    CHECK(overlay.inkLayer.items.count == 1, @"NO commit leaves InkKit layer untouched");
+}
+
 static INKOverlayView *MakeOverlay(void) {
     INKOverlayView *overlay = [[INKOverlayView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
     overlay.inkLayer = [[INKLayer alloc] init];
@@ -1766,6 +1817,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestOverlayCamera);
         RUN(TestOverlayPassThrough);
         RUN(TestOverlayDrawing);
+        RUN(TestHostStrokeHooks);
         RUN(TestOverlayEraseSelectMove);
         RUN(TestOverlayText);
         RUN(TestOverlayRendering);

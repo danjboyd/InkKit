@@ -602,17 +602,23 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
         case INKToolPen:
         case INKToolHighlighter: {
             BOOL pen = self.tool == INKToolPen;
-            self.liveStroke = [[INKStroke alloc] initWithType:(pen ? INKStrokeTypePen : INKStrokeTypeHighlighter)
-                                                        color:(pen ? self.color : self.highlighterColor)
-                                                    lineWidth:(pen ? self.lineWidth : self.highlighterWidth)];
+            id<INKOverlayViewDelegate> delegate = self.delegate;
+            INKStroke *stroke = [delegate respondsToSelector:@selector(inkOverlay:strokeForTool:)]
+                ? [delegate inkOverlay:self strokeForTool:self.tool] : nil;
+            self.liveStroke = stroke ?: [[INKStroke alloc] initWithType:(pen ? INKStrokeTypePen : INKStrokeTypeHighlighter)
+                                                               color:(pen ? self.color : self.highlighterColor)
+                                                           lineWidth:(pen ? self.lineWidth : self.highlighterWidth)];
             [self.liveStroke addPoint:world];
             break;
         }
         case INKToolArrow:
         case INKToolRectangle: {
-            self.liveStroke = [[INKStroke alloc] initWithType:(self.tool == INKToolArrow ? INKStrokeTypeArrow : INKStrokeTypeRectangle)
-                                                        color:self.color
-                                                    lineWidth:self.lineWidth];
+            id<INKOverlayViewDelegate> delegate = self.delegate;
+            INKStroke *stroke = [delegate respondsToSelector:@selector(inkOverlay:strokeForTool:)]
+                ? [delegate inkOverlay:self strokeForTool:self.tool] : nil;
+            self.liveStroke = stroke ?: [[INKStroke alloc] initWithType:(self.tool == INKToolArrow ? INKStrokeTypeArrow : INKStrokeTypeRectangle)
+                                                               color:self.color
+                                                           lineWidth:self.lineWidth];
             self.liveStroke.outlined = self.outlinesShapes;
             [self.liveStroke setStartPoint:world endPoint:world];
             break;
@@ -712,7 +718,12 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
             keep = hypot(b.x - a.x, b.y - a.y) >= INKMinimumShapeLength;
         }
         if (keep) {
-            [self.inkLayer addItem:stroke actionName:[self actionName:[self actionNameForStroke:stroke] items:@[stroke]]];
+            id<INKOverlayViewDelegate> delegate = self.delegate;
+            BOOL commit = ![delegate respondsToSelector:@selector(inkOverlay:shouldCommitStroke:)] ||
+                          [delegate inkOverlay:self shouldCommitStroke:stroke];
+            if (commit) {
+                [self.inkLayer addItem:stroke actionName:[self actionName:[self actionNameForStroke:stroke] items:@[stroke]]];
+            }
         }
     } else if (self.tool == INKToolEraser && self.pendingErase.count > 0) {
         NSArray *erased = [self.pendingErase copy];

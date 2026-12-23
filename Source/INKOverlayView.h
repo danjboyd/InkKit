@@ -67,6 +67,15 @@ INK_EXPORT NSString * const INKOverlayToolDidChangeNotification;
 /// "Delete Text", "Erase", "Move", "Move Pointer", "Delete", "Cut", "Paste"); items are what it
 /// changes (for "Text", the new label). ScreenshotTool keeps its own names this way.
 - (nullable NSString *)inkOverlay:(INKOverlayView *)overlay actionNameForChange:(NSString *)name items:(NSArray<id<INKItem>> *)items;
+/// Supply the stroke for a press with the pen, highlighter, arrow or rectangle tool, or nil to use
+/// InkKit's own INKStroke. Return a new, empty stroke (InkKit adds the points) whose type matches the
+/// tool and whose color and width are the host's; an INKStroke subclass lets the host keep its own
+/// model class.
+- (nullable INKStroke *)inkOverlay:(INKOverlayView *)overlay strokeForTool:(INKTool)tool;
+/// A finished stroke the overlay is about to add to inkLayer. Return NO when the host commits it
+/// itself (to its own model and undo history); YES, or no implementation, lets InkKit add it as
+/// usual. Strokes too short to keep never reach this.
+- (BOOL)inkOverlay:(INKOverlayView *)overlay shouldCommitStroke:(INKStroke *)stroke;
 @end
 
 /// A transparent view that draws an INKLayer over a zoomable, pannable canvas and lets the user

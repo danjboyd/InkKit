@@ -1,10 +1,15 @@
 # Changes
 
-Last updated: 2026-12-19.
+Last updated: 2026-12-23.
 
 Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Before tagging, set `VERSION` in GNUmakefile to the tag's version.
 
 ## Unreleased (main)
+
+- **Hosts can supply and commit their own strokes.** Two optional `INKOverlayViewDelegate` methods:
+  - `-inkOverlay:strokeForTool:` returns the stroke for a pen, highlighter, arrow or rectangle press, so a host can draw with its own `INKStroke` subclass.
+  - `-inkOverlay:shouldCommitStroke:` lets a host put a finished stroke into its own model and undo history instead of `inkLayer`.
+  - Without them, nothing changes. ScreenshotTool uses them to keep its project model while its pen and highlighter move to the overlay.
 
 - **Example:** `Examples/INKRedactItem`, ScreenshotTool's redaction as a custom item kind (`screenshottool-stroke-5`).
   - It shows the image between its corners as a mosaic of 10-pixel cells, each the average of the pixels under it, as ScreenshotTool 0.5.0 does. The host gives it the image's pixels with `-setSource:`.

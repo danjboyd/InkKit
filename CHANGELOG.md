@@ -6,6 +6,16 @@ Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Befo
 
 ## Unreleased (main)
 
+- **INKPalette, rebuilt as a one-row drawing bar for any host.**
+  - Tool buttons; a "More" menu takes the tools that don't fit, and the chosen tool always stays visible.
+  - A colour button opens six swatches plus any other colour.
+  - Sizes S, M, L and XL: pen, arrow and rectangle 2/3/5/8, highlighter 8/12/18/24, text 14/18/24/32 world units, or sized to an image when `imageSize` is set.
+  - Undo and redo go to a host's `undoTarget`, or the layer's undo manager, and dim when there's nothing to undo.
+  - Colour and size are kept per tool, can be set with no overlay, and the delegate hears only the user's choices.
+  - The bar centres in any height and follows light, dark and GNUstep theme changes.
+  - Tool icons come from the host through `iconForTool`; without them, buttons show the tool's name.
+- **Tests:** `INK_TEST_ONLY=<name>` runs only the matching tests.
+
 - **Drawing redraws only the stroke's area.** While you drag with the pen, highlighter, arrow or rectangle, the overlay asks to redraw only the new segment or the shape's old and new area, not the whole view. The overlay is transparent, so a whole-view redraw also repainted the host's canvas under it on every mouse event. Tested in TestLiveStrokeRedrawsOnlyItsArea.
 
 - **Hosts can supply and commit their own strokes.** Two optional `INKOverlayViewDelegate` methods:

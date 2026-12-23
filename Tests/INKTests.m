@@ -1810,20 +1810,133 @@ static void TestOverlayRendering(void) {
     CHECK(alpha > 0.4 && alpha < 0.6, @"layer opacity applies (%g)", alpha);
 }
 
+@interface PaletteHost : NSObject <INKPaletteDelegate>
+@property (nonatomic, assign) NSInteger colorChanges;
+@property (nonatomic, assign) NSInteger sizeChanges;
+@property (nonatomic, assign) NSInteger undos;
+@property (nonatomic, assign) NSInteger redos;
+@property (nonatomic, assign) BOOL allowUndo;
+@end
+@implementation PaletteHost
+- (void)inkPalette:(INKPalette *)palette didChooseColor:(NSColor *)color forTool:(INKTool)tool { self.colorChanges++; }
+- (void)inkPalette:(INKPalette *)palette didChooseSizePreset:(INKPaletteSizePreset)preset forTool:(INKTool)tool { self.sizeChanges++; }
+- (void)undo:(id)sender { self.undos++; }
+- (void)redo:(id)sender { self.redos++; }
+- (BOOL)validateUserInterfaceItem:(id)item { return self.allowUndo; }
+- (void)mark:(id)sender { }
+@end
+
+@interface PalettePlainUndoTarget : NSObject
+@end
+@implementation PalettePlainUndoTarget
+- (void)undo:(id)sender { }
+- (void)redo:(id)sender { }
+@end
+
 static void TestPalette(void) {
     INKOverlayView *overlay = MakeOverlay();
-    INKPalette *palette = [[INKPalette alloc] initWithFrame:NSMakeRect(0, 0, 600, 28)];
+    INKPalette *palette = [[INKPalette alloc] initWithFrame:NSMakeRect(0, 0, 600, 43)];
     palette.overlay = overlay;
-    CHECK([palette preferredSize].width > 100, @"the palette has a size");
-    NSSegmentedControl *tools = [palette valueForKey:@"toolControl"];
-    tools.selectedSegment = 1; // Pen
-    [palette performSelector:@selector(toolClicked:) withObject:tools];
+    CHECK([palette preferredSize].width > 330 && Near([palette preferredSize].height, 44), @"the palette has one natural row");
+    NSArray<NSButton *> *tools = [palette valueForKey:@"toolButtons"];
+    NSButton *pen = tools[1];
+    [palette performSelector:@selector(toolClicked:) withObject:pen];
     CHECK(overlay.tool == INKToolPen, @"clicking Pen picks the pen");
-    tools.selectedSegment = 1;
-    [palette performSelector:@selector(toolClicked:) withObject:tools];
+    [palette performSelector:@selector(toolClicked:) withObject:pen];
     CHECK(overlay.tool == INKToolNone, @"clicking the active tool again puts the ink away");
     overlay.tool = INKToolEraser;
-    CHECK(tools.selectedSegment == 6, @"the palette follows the overlay (%ld)", (long)tools.selectedSegment);
+    palette.frame = NSMakeRect(0, 0, 330, 43);
+    CHECK(![tools[6] isHidden] && [[palette valueForKey:@"moreButton"] isHidden] == NO,
+          @"at 330 the chosen tool stays visible and other tools move into More");
+    CHECK(Near(NSMidY(tools[6].frame), 21.0), @"controls centre in a 43-point row");
+    palette.frame = NSMakeRect(0, 0, 280, 43);
+    CHECK(![tools[6] isHidden] && [tools[0] isHidden], @"at 280 the chosen last tool still stays visible");
+    NSPopUpButton *more = [palette valueForKey:@"moreButton"];
+    CHECK([more.menu itemWithTitle:@"Select"] != nil, @"More contains the displaced tool");
+    NSPopUpButton *colors = [palette valueForKey:@"colorButton"];
+    CHECK(colors.menu.itemArray.count == 8, @"six swatches plus colour well live in one menu");
+
+    palette.overlay = nil;
+    [palette setColor:[NSColor blueColor] forTool:INKToolPen];
+    [palette setSizePreset:INKPaletteSizeLarge forTool:INKToolPen];
+    [palette setColor:[NSColor yellowColor] forTool:INKToolHighlighter];
+    [palette setSizePreset:INKPaletteSizeExtraLarge forTool:INKToolHighlighter];
+    overlay.tool = INKToolPen;
+    palette.overlay = overlay;
+    CHECK(overlay.lineWidth == 5.0 && [[palette colorForTool:INKToolPen] isEqual:[NSColor blueColor]],
+          @"per-tool pen colour and width restore after nil overlay");
+    overlay.tool = INKToolHighlighter;
+    CHECK(overlay.highlighterWidth == 24.0 && [[palette colorForTool:INKToolHighlighter] isEqual:[NSColor yellowColor]],
+          @"tool change restores highlighter colour and its separate size");
+    [palette setSizePreset:INKPaletteSizeExtraLarge forTool:INKToolText];
+    overlay.tool = INKToolText;
+    CHECK(Near(overlay.font.pointSize, 32.0), @"fixed text size remains in world units");
+    palette.textPointSizes = nil;
+    palette.imageSize = NSMakeSize(1000, 1000);
+    [palette setSizePreset:INKPaletteSizeMedium forTool:INKToolText];
+    CHECK(Near(overlay.font.pointSize, 19.0), @"image-relative text size is opt-in");
+
+    PaletteHost *host = [[PaletteHost alloc] init];
+    palette.delegate = host;
+    [palette setColor:[NSColor greenColor] forTool:INKToolPen];
+    [palette setSizePreset:INKPaletteSizeSmall forTool:INKToolPen];
+    CHECK(host.colorChanges == 0 && host.sizeChanges == 0, @"programmatic setters do not notify");
+    NSMenuItem *swatch = [[NSMenuItem alloc] initWithTitle:@"red" action:nil keyEquivalent:@""];
+    swatch.tag = 0;
+    [palette performSelector:@selector(swatchChosen:) withObject:swatch];
+    NSPopUpButton *sizes = [palette valueForKey:@"sizeButton"];
+    [sizes selectItemAtIndex:2];
+    [palette performSelector:@selector(sizeChosen:) withObject:sizes];
+    CHECK(host.colorChanges == 1 && host.sizeChanges == 1, @"user colour and size actions notify once");
+
+    NSButton *undoButton = [palette valueForKey:@"undoButton"];
+    NSButton *redoButton = [palette valueForKey:@"redoButton"];
+    host.allowUndo = NO;
+    palette.undoTarget = host;
+    CHECK(![undoButton isEnabled] && ![redoButton isEnabled], @"custom validating target can disable undo and redo");
+    host.allowUndo = YES;
+    [palette refresh];
+    CHECK([undoButton isEnabled] && [redoButton isEnabled], @"custom validating target enables undo and redo");
+    [palette performSelector:@selector(undoPressed:) withObject:nil];
+    [palette performSelector:@selector(redoPressed:) withObject:nil];
+    CHECK(host.undos == 1 && host.redos == 1, @"undo/redo actions reach the custom target");
+
+    PalettePlainUndoTarget *plain = [[PalettePlainUndoTarget alloc] init];
+    palette.undoTarget = plain;
+    CHECK([undoButton isEnabled] && [redoButton isEnabled], @"non-validating target with actions stays enabled");
+
+    NSUndoManager *manager = [[NSUndoManager alloc] init];
+    palette.undoTarget = manager;
+    CHECK(![undoButton isEnabled] && ![redoButton isEnabled], @"empty manager disables both actions");
+    [manager beginUndoGrouping];
+    [[manager prepareWithInvocationTarget:host] mark:nil];
+    [manager endUndoGrouping];
+    CHECK([undoButton isEnabled], @"manager target observes closed undo group and uses canUndo");
+    CHECK(Near([INKPalette textPointSizeForPreset:INKPaletteSizeMedium imageSize:NSMakeSize(1000, 1000)], 19.0),
+          @"opt-in ScreenshotTool image-relative text value");
+
+    __block NSInteger iconRequests = 0;
+    palette.iconForTool = ^NSImage *(INKTool tool) { iconRequests++; return nil; };
+    CHECK(iconRequests == 7 && [tools[1].toolTip isEqualToString:@"Pen"],
+          @"one icon loader covers all tools and names remain available to assistive help");
+    palette.tools = @[@(INKToolSelect), @(INKToolPen)];
+    CHECK([[palette valueForKey:@"toolButtons"] count] == 2 && [palette preferredSize].width < 330,
+          @"host can choose its ordered tool subset");
+    INKOverlayView *replacement = MakeOverlay();
+    replacement.tool = INKToolPen;
+    palette.overlay = replacement;
+    overlay.tool = INKToolEraser;
+    CHECK(palette.overlay == replacement && [palette colorForTool:INKToolPen] != nil,
+          @"replacing overlay leaves no stale state or crash");
+    palette.undoTarget = nil;
+    replacement.inkLayer = [[INKLayer alloc] init];
+    NSUndoManager *newLayerUndo = [[NSUndoManager alloc] init];
+    replacement.inkLayer.undoManager = newLayerUndo;
+    [palette refresh];
+    [newLayerUndo beginUndoGrouping];
+    [[newLayerUndo prepareWithInvocationTarget:host] mark:nil];
+    [newLayerUndo endUndoGrouping];
+    CHECK([undoButton isEnabled], @"refresh rebinds fallback undo after a host replaces inkLayer");
 }
 
 /// Runs one test; an exception fails it and the run carries on (GNUstep would otherwise put up

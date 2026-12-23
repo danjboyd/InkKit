@@ -6,6 +6,8 @@ Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Befo
 
 ## Unreleased (main)
 
+- **Drawing redraws only the stroke's area.** While you drag with the pen, highlighter, arrow or rectangle, the overlay asks to redraw only the new segment or the shape's old and new area, not the whole view. The overlay is transparent, so a whole-view redraw also repainted the host's canvas under it on every mouse event. Tested in TestLiveStrokeRedrawsOnlyItsArea.
+
 - **Hosts can supply and commit their own strokes.** Two optional `INKOverlayViewDelegate` methods:
   - `-inkOverlay:strokeForTool:` returns the stroke for a pen, highlighter, arrow or rectangle press, so a host can draw with its own `INKStroke` subclass.
   - `-inkOverlay:shouldCommitStroke:` lets a host put a finished stroke into its own model and undo history instead of `inkLayer`.

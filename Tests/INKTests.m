@@ -331,6 +331,42 @@ static void TestHostStrokeHooks(void) {
     CHECK(overlay.inkLayer.items.count == 1, @"NO commit leaves InkKit layer untouched");
 }
 
+@interface DirtyRecordingOverlay : INKOverlayView
+@property (nonatomic, assign) NSRect dirty;
+@property (nonatomic, assign) BOOL wholeView;
+@end
+@implementation DirtyRecordingOverlay
+- (void)setNeedsDisplay:(BOOL)flag {
+    if (flag) self.wholeView = YES;
+    [super setNeedsDisplay:flag];
+}
+- (void)setNeedsDisplayInRect:(NSRect)rect {
+    self.dirty = NSIsEmptyRect(self.dirty) ? rect : NSUnionRect(self.dirty, rect);
+    [super setNeedsDisplayInRect:rect];
+}
+@end
+
+static void TestLiveStrokeRedrawsOnlyItsArea(void) {
+    DirtyRecordingOverlay *overlay = [[DirtyRecordingOverlay alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    overlay.inkLayer = [[INKLayer alloc] init];
+    overlay.tool = INKToolPen;
+    [overlay pressAtViewPoint:NSMakePoint(10, 10) clickCount:1 shift:NO];
+    overlay.wholeView = NO;
+    overlay.dirty = NSZeroRect;
+    [overlay dragToViewPoint:NSMakePoint(20, 14)];
+    CHECK(!overlay.wholeView, @"a pen drag doesn't redraw the whole overlay");
+    CHECK(NSContainsRect(overlay.dirty, NSMakeRect(10, 10, 10, 4)) && NSWidth(overlay.dirty) < 40 && NSHeight(overlay.dirty) < 40,
+          @"a pen drag redraws just the new segment %@", NSStringFromRect(overlay.dirty));
+
+    overlay.tool = INKToolArrow;
+    [overlay pressAtViewPoint:NSMakePoint(100, 100) clickCount:1 shift:NO];
+    overlay.wholeView = NO;
+    overlay.dirty = NSZeroRect;
+    [overlay dragToViewPoint:NSMakePoint(160, 100)];
+    CHECK(!overlay.wholeView && NSContainsRect(overlay.dirty, NSMakeRect(100, 100, 60, 1)) && NSWidth(overlay.dirty) < 120,
+          @"an arrow drag redraws the arrow's area %@", NSStringFromRect(overlay.dirty));
+}
+
 static INKOverlayView *MakeOverlay(void) {
     INKOverlayView *overlay = [[INKOverlayView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
     overlay.inkLayer = [[INKLayer alloc] init];
@@ -1818,6 +1854,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestOverlayPassThrough);
         RUN(TestOverlayDrawing);
         RUN(TestHostStrokeHooks);
+        RUN(TestLiveStrokeRedrawsOnlyItsArea);
         RUN(TestOverlayEraseSelectMove);
         RUN(TestOverlayText);
         RUN(TestOverlayRendering);

@@ -682,11 +682,23 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
 - (void)dragToViewPoint:(NSPoint)point {
     NSPoint world = [self worldPointForViewPoint:point];
     if (self.liveStroke) {
-        if ([self.liveStroke isShape]) {
-            [self.liveStroke setEndPoint:world];
+        // Redraw only what the stroke covers, before and after; a long drag over a large canvas
+        // would otherwise repaint the whole view, and the host's canvas under it, on every event.
+        INKStroke *stroke = self.liveStroke;
+        NSRect dirty;
+        if ([stroke isShape]) {
+            NSRect before = [stroke bounds];
+            [stroke setEndPoint:world];
+            dirty = NSUnionRect(before, [stroke bounds]);
         } else {
-            [self.liveStroke addPoint:world];
+            NSPoint last = [[stroke points].lastObject pointValue];
+            [stroke addPoint:world];
+            CGFloat pad = MAX(stroke.lineWidth, 1.0) * 0.5;
+            dirty = NSInsetRect(NSMakeRect(MIN(last.x, world.x), MIN(last.y, world.y),
+                                           fabs(world.x - last.x), fabs(world.y - last.y)), -pad, -pad);
         }
+        [self setNeedsDisplayInRect:NSInsetRect(NSIntegralRect([self viewRectForWorldRect:dirty]), -2.0, -2.0)];
+        return;
     } else if (self.tool == INKToolEraser) {
         // Sample the path between events so a quick drag doesn't skip thin strokes.
         NSPoint from = self.lastEraserPoint;
@@ -723,6 +735,9 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
                           [delegate inkOverlay:self shouldCommitStroke:stroke];
             if (commit) {
                 [self.inkLayer addItem:stroke actionName:[self actionName:[self actionNameForStroke:stroke] items:@[stroke]]];
+            } else {
+                // The host keeps it; the overlay stops drawing it as the live stroke.
+                [self setNeedsDisplayInRect:NSInsetRect(NSIntegralRect([self viewRectForWorldRect:[stroke bounds]]), -2.0, -2.0)];
             }
         }
     } else if (self.tool == INKToolEraser && self.pendingErase.count > 0) {

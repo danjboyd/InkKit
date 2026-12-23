@@ -13,7 +13,7 @@ Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Befo
   - Undo and redo go to a host's `undoTarget`, or the layer's undo manager, and dim when there's nothing to undo.
   - Colour and size are kept per tool, can be set with no overlay, and the delegate hears only the user's choices.
   - The bar centres in any height and follows light, dark and GNUstep theme changes.
-  - Tool, undo and redo buttons show InkKit's own simple icons (drawn in code). A host can replace them through `iconForTool`; the tool's name is always the tooltip and accessibility label.
+  - Tool, More, undo and redo controls show ScreenshotTool's SVG icons, embedded as 1×/2× masks. Drawn by Daniel Boyd for ScreenshotTool (`GPL-2.0-or-later`), they are also licensed under `LGPL-2.1-or-later` for InkKit, by the author's permission, 2026-12-23. A host can replace tool icons through `iconForTool`; the tool's name stays the tooltip and accessibility label.
   - Every control is sized from what it shows, so the bar fits 330 points in GNUstep's own look, Adwaita and Cromatica. The colour button is a swatch of the current colour.
 - **Tests:** `INK_TEST_ONLY=<name>` runs only the matching tests.
 

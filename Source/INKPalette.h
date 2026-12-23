@@ -55,7 +55,7 @@ typedef NS_ENUM(NSInteger, INKPaletteSizePreset) {
 /// rectangle, text, eraser. INKToolNone is reached by clicking the active tool again or Esc.
 /// Tools that do not fit move into More. Changes lay out on the next layout pass.
 @property (nonatomic, copy) NSArray<NSNumber *> *tools;
-/// Optional template image provider; nil uses InkKit's own generic tool icon. The tool name remains the
+/// Optional template image provider; nil uses InkKit's included ScreenshotTool tool icon. The tool name remains the
 /// tooltip and accessibility label. Changes lay out on the next layout pass.
 @property (nonatomic, copy, nullable) NSImage * _Nullable (^iconForTool)(INKTool tool);
 

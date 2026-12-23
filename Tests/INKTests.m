@@ -1885,7 +1885,8 @@ static void TestPalette(void) {
 #endif
     CHECK(Near(NSMidY(tools[6].frame), 21.0), @"controls centre in a 43-point row");
     palette.frame = NSMakeRect(0, 0, 280, 43);
-    CHECK(![tools[6] isHidden] && [tools[0] isHidden], @"at 280 the chosen last tool still stays visible");
+    CHECK(![tools[6] isHidden] && ![[palette valueForKey:@"moreButton"] isHidden],
+          @"at 280 the chosen last tool stays visible beside More");
     BOOL narrowCellsFit = YES;
     CGFloat narrowRightEdge = 0.0;
     for (NSView *view in palette.subviews) {
@@ -1904,7 +1905,30 @@ static void TestPalette(void) {
           @"280-point row keeps the longest chosen tool visible (right edge %g)", narrowRightEdge);
     overlay.tool = INKToolEraser;
     NSPopUpButton *more = [palette valueForKey:@"moreButton"];
-    CHECK([more.menu itemWithTitle:@"Select"] != nil, @"More contains the displaced tool");
+    BOOL displacedToolIsInMore = NO;
+    for (NSUInteger index = 0; index < tools.count; index++) {
+        if ([tools[index] isHidden] && [more.menu itemWithTitle:[INKPalette titleForTool:(INKTool)tools[index].tag]])
+            displacedToolIsInMore = YES;
+    }
+    CHECK(displacedToolIsInMore, @"More contains a tool displaced from the row");
+#if defined(GNUSTEP)
+    NSImage *moreImage = [[more cell] valueForKey:@"headerIcon"];
+    NSMenuItem *moreHeader = (NSMenuItem *)[more itemAtIndex:0];
+    NSImage *headerImageBeforeDraw = moreHeader.image;
+    NSUInteger moreItemCount = more.numberOfItems;
+    NSImage *moreDrawing = [[NSImage alloc] initWithSize:more.bounds.size];
+    [moreDrawing lockFocus];
+    [[more cell] drawWithFrame:more.bounds inView:more];
+    [moreDrawing unlockFocus];
+    CHECK(moreHeader == (NSMenuItem *)[more itemAtIndex:0]
+          && moreHeader.image == headerImageBeforeDraw && moreHeader.image != moreImage
+          && more.numberOfItems == moreItemCount,
+          @"drawing More leaves the menu and its header unchanged");
+#else
+    NSImage *moreImage = ((NSMenuItem *)[more itemAtIndex:0]).image;
+#endif
+    CHECK(moreImage != nil && [more.toolTip isEqualToString:@"More tools"],
+          @"More uses its symbolic icon with a full help name");
     NSButton *colors = [palette valueForKey:@"colorButton"];
     CHECK(colors.menu.itemArray.count == 8, @"six swatches plus colour well live in one menu");
 
@@ -1952,7 +1976,29 @@ static void TestPalette(void) {
     NSButton *undoButton = [palette valueForKey:@"undoButton"];
     NSButton *redoButton = [palette valueForKey:@"redoButton"];
     CHECK(undoButton.image != nil && redoButton.image != nil && [undoButton.toolTip isEqualToString:@"Undo"],
-          @"history buttons have generic arrows and full help names");
+          @"history buttons have symbolic arrows and full help names");
+    NSMutableArray<NSImage *> *defaultIcons = [NSMutableArray array];
+    for (NSButton *button in tools) if (button.image) [defaultIcons addObject:button.image];
+    if (moreImage) [defaultIcons addObject:moreImage];
+    if (undoButton.image) [defaultIcons addObject:undoButton.image];
+    if (redoButton.image) [defaultIcons addObject:redoButton.image];
+    BOOL allMasksPresent = defaultIcons.count == 10;
+    for (NSImage *image in defaultIcons) {
+        BOOL oneX = NO, twoX = NO, hasInk = NO;
+        for (NSImageRep *representation in image.representations) {
+            if (![representation isKindOfClass:[NSBitmapImageRep class]]) continue;
+            NSBitmapImageRep *bitmap = (NSBitmapImageRep *)representation;
+            if (bitmap.pixelsWide == 16 && bitmap.pixelsHigh == 16) {
+                oneX = YES;
+                for (NSInteger y = 0; y < 16 && !hasInk; y++)
+                    for (NSInteger x = 0; x < 16 && !hasInk; x++)
+                        hasInk = [bitmap colorAtX:x y:y].alphaComponent > 0.1;
+            }
+            if (bitmap.pixelsWide == 32 && bitmap.pixelsHigh == 32) twoX = YES;
+        }
+        if (!oneX || !twoX || !hasInk) allMasksPresent = NO;
+    }
+    CHECK(allMasksPresent, @"all ten default icons have nonblank 1x and 2x masks");
     host.allowUndo = NO;
     palette.undoTarget = host;
     CHECK(![undoButton isEnabled] && ![redoButton isEnabled], @"custom validating target can disable undo and redo");

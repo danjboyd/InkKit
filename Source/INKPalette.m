@@ -48,6 +48,7 @@ static CGFloat INKPaletteTitleWidth(NSString *title, NSFont *font) {
 @interface INKPalettePopUpCell : NSPopUpButtonCell
 @property (nonatomic, copy) NSString *fittingTitle;
 @property (nonatomic, assign) CGFloat fittingImageWidth;
+@property (nonatomic, strong) NSImage *headerIcon;
 @end
 @implementation INKPalettePopUpCell
 - (NSSize)cellSize {
@@ -62,115 +63,86 @@ static CGFloat INKPaletteTitleWidth(NSString *title, NSFont *font) {
     size.width = ceil(content + MAX(18.0, chrome));
     return size;
 }
+
+- (void)drawWithFrame:(NSRect)frame inView:(NSView *)view {
+    if (self.fittingImageWidth <= 0.0) {
+        [super drawWithFrame:frame inView:view];
+        return;
+    }
+    // Some themes put a pull-down header item's image in the arrow compartment. Draw the
+    // button and arrow with the theme, then place the icon in the title compartment ourselves.
+    NSImage *icon = self.headerIcon;
+    [super drawWithFrame:frame inView:view];
+    if (icon) {
+        NSRect iconRect = NSMakeRect(floor(NSMinX(frame) + 4.0),
+                                     floor(NSMidY(frame) - 8.0), 16.0, 16.0);
+        [icon drawInRect:iconRect fromRect:NSZeroRect operation:NSCompositeSourceOver fraction:1.0];
+    }
+}
 @end
 #endif
 
 typedef NS_ENUM(NSInteger, INKPaletteGlyph) {
     INKPaletteGlyphUndo = 100,
-    INKPaletteGlyphRedo = 101
+    INKPaletteGlyphRedo = 101,
+    INKPaletteGlyphMore = 102
 };
 
-static void INKPaletteStroke(NSPoint a, NSPoint b, CGFloat width) {
-    NSBezierPath *line = [NSBezierPath bezierPath];
-    line.lineWidth = width;
-    [line moveToPoint:a];
-    [line lineToPoint:b];
-    [line stroke];
-}
+// These alpha masks are generated from the dual-licensed SVGs, with the same central 18-unit
+// crop as ScreenshotTool. Embedding them makes the default icons work in static-library clients.
+#include "INKPaletteIconMasks.inc"
 
-static void INKPaletteDrawGlyph(NSInteger glyph) {
-    NSBezierPath *path = [NSBezierPath bezierPath];
-    path.lineWidth = 1.5;
-    if (glyph == INKToolSelect) {
-        [path moveToPoint:NSMakePoint(2.5, 1.5)];
-        [path lineToPoint:NSMakePoint(2.5, 14)];
-        [path lineToPoint:NSMakePoint(5.5, 10.5)];
-        [path lineToPoint:NSMakePoint(8, 14)];
-        [path lineToPoint:NSMakePoint(10, 12.5)];
-        [path lineToPoint:NSMakePoint(7.5, 9)];
-        [path lineToPoint:NSMakePoint(12.5, 8.5)];
-        [path closePath]; [path stroke];
-    } else if (glyph == INKToolPen) {
-        [path moveToPoint:NSMakePoint(2, 2)];
-        [path lineToPoint:NSMakePoint(5, 7)];
-        [path lineToPoint:NSMakePoint(10.5, 12.5)];
-        [path lineToPoint:NSMakePoint(13.5, 9.5)];
-        [path lineToPoint:NSMakePoint(8, 4)];
-        [path closePath]; [path stroke];
-        INKPaletteStroke(NSMakePoint(2, 2), NSMakePoint(7.7, 7.7), 1.2);
-        NSRectFill(NSMakeRect(1.5, 1.5, 1.5, 1.5));
-    } else if (glyph == INKToolHighlighter) {
-        [path moveToPoint:NSMakePoint(3, 8)];
-        [path lineToPoint:NSMakePoint(7, 13.5)];
-        [path lineToPoint:NSMakePoint(12.5, 9.5)];
-        [path lineToPoint:NSMakePoint(8.5, 4)];
-        [path closePath]; [path stroke];
-        INKPaletteStroke(NSMakePoint(2, 2), NSMakePoint(14, 2), 2.5);
-    } else if (glyph == INKToolArrow) {
-        INKPaletteStroke(NSMakePoint(2, 3), NSMakePoint(13, 13), 1.6);
-        [path moveToPoint:NSMakePoint(7.5, 13)];
-        [path lineToPoint:NSMakePoint(13, 13)];
-        [path lineToPoint:NSMakePoint(12.5, 7.5)];
-        [path stroke];
-    } else if (glyph == INKToolRectangle) {
-        [path appendBezierPathWithRect:NSMakeRect(2.5, 3, 11, 10)];
-        [path stroke];
-    } else if (glyph == INKToolText) {
-        INKPaletteStroke(NSMakePoint(2.5, 12.5), NSMakePoint(13.5, 12.5), 1.7);
-        INKPaletteStroke(NSMakePoint(8, 12.5), NSMakePoint(8, 2), 1.7);
-        INKPaletteStroke(NSMakePoint(5, 2), NSMakePoint(11, 2), 1.7);
-    } else if (glyph == INKToolEraser) {
-        [path moveToPoint:NSMakePoint(2, 5)];
-        [path lineToPoint:NSMakePoint(8, 12)];
-        [path lineToPoint:NSMakePoint(14, 7)];
-        [path lineToPoint:NSMakePoint(8, 1.5)];
-        [path closePath]; [path stroke];
-        INKPaletteStroke(NSMakePoint(5, 2), NSMakePoint(13, 2), 1.2);
-    } else if (glyph == INKPaletteGlyphUndo || glyph == INKPaletteGlyphRedo) {
-        BOOL redo = glyph == INKPaletteGlyphRedo;
-        NSAffineTransform *flip = nil;
-        if (redo) {
-            flip = [NSAffineTransform transform];
-            [flip translateXBy:16 yBy:0];
-            [flip scaleXBy:-1 yBy:1];
-            [flip concat];
-        }
-        [path moveToPoint:NSMakePoint(13.5, 3.5)];
-        [path curveToPoint:NSMakePoint(3.5, 8) controlPoint1:NSMakePoint(14, 14)
-               controlPoint2:NSMakePoint(5.5, 14)];
-        [path stroke];
-        [path removeAllPoints];
-        [path moveToPoint:NSMakePoint(7.5, 11.5)];
-        [path lineToPoint:NSMakePoint(3, 8)];
-        [path lineToPoint:NSMakePoint(7.5, 5)];
-        [path stroke];
-        if (flip) [flip invert];
+typedef struct {
+    const unsigned char *oneX;
+    const unsigned char *twoX;
+} INKPaletteMaskPair;
+
+static INKPaletteMaskPair INKPaletteMasksForGlyph(NSInteger glyph) {
+    switch (glyph) {
+        case INKToolSelect:      return (INKPaletteMaskPair){INKMaskMarqueeTool16, INKMaskMarqueeTool32};
+        case INKToolPen:         return (INKPaletteMaskPair){INKMaskPenTool16, INKMaskPenTool32};
+        case INKToolHighlighter: return (INKPaletteMaskPair){INKMaskHighligher16, INKMaskHighligher32};
+        case INKToolArrow:       return (INKPaletteMaskPair){INKMaskArrow16, INKMaskArrow32};
+        case INKToolRectangle:   return (INKPaletteMaskPair){INKMaskRectangle16, INKMaskRectangle32};
+        case INKToolText:        return (INKPaletteMaskPair){INKMaskAddText16, INKMaskAddText32};
+        case INKToolEraser:      return (INKPaletteMaskPair){INKMaskEraser16, INKMaskEraser32};
+        case INKPaletteGlyphUndo:return (INKPaletteMaskPair){INKMaskUndo16, INKMaskUndo32};
+        case INKPaletteGlyphRedo:return (INKPaletteMaskPair){INKMaskRedo16, INKMaskRedo32};
+        case INKPaletteGlyphMore:return (INKPaletteMaskPair){INKMaskMore16, INKMaskMore32};
+        default:                return (INKPaletteMaskPair){NULL, NULL};
     }
 }
 
 static NSImage *INKPaletteGlyphImage(NSInteger glyph) {
+    INKPaletteMaskPair masks = INKPaletteMasksForGlyph(glyph);
+    if (!masks.oneX || !masks.twoX) return nil;
     NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(16, 16)];
+    NSColor *ink = [NSColor controlTextColor];
 #if defined(GNUSTEP)
-    // The GNUstep backend draws these paths through NSImage focus, not a bitmap rep context.
-    [image lockFocus];
-    [[NSColor controlTextColor] set];
-    INKPaletteDrawGlyph(glyph);
-    [image unlockFocus];
-    return image;
+    ink = [ink colorUsingColorSpaceName:NSDeviceRGBColorSpace] ?: ink;
+#else
+    ink = [ink colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]] ?: ink;
 #endif
+    CGFloat red = 0, green = 0, blue = 0, alpha = 1;
+    [ink getRed:&red green:&green blue:&blue alpha:&alpha];
     for (NSInteger scale = 1; scale <= 2; scale++) {
+        NSInteger pixels = 16 * scale;
+        const unsigned char *mask = scale == 1 ? masks.oneX : masks.twoX;
         NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-            pixelsWide:16 * scale pixelsHigh:16 * scale bitsPerSample:8 samplesPerPixel:4
+            pixelsWide:pixels pixelsHigh:pixels bitsPerSample:8 samplesPerPixel:4
             hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace
             bytesPerRow:0 bitsPerPixel:0];
-        [NSGraphicsContext saveGraphicsState];
-        [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
-        NSAffineTransform *transform = [NSAffineTransform transform];
-        [transform scaleXBy:scale yBy:scale];
-        [transform concat];
-        [[NSColor controlTextColor] set];
-        INKPaletteDrawGlyph(glyph);
-        [NSGraphicsContext restoreGraphicsState];
+        NSColor *levels[256] = {nil};
+        for (NSInteger y = 0; y < pixels; y++) {
+            for (NSInteger x = 0; x < pixels; x++) {
+                unsigned char opacity = mask[y * pixels + x];
+                if (!levels[opacity]) {
+                    levels[opacity] = [NSColor colorWithDeviceRed:red green:green blue:blue
+                                                      alpha:alpha * opacity / 255.0];
+                }
+                [rep setColor:levels[opacity] atX:x y:y];
+            }
+        }
         [image addRepresentation:rep];
     }
 #if !defined(GNUSTEP)
@@ -178,11 +150,6 @@ static NSImage *INKPaletteGlyphImage(NSInteger glyph) {
 #endif
     return image;
 }
-
-typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
-    INKPaletteControlUndo,
-    INKPaletteControlRedo
-};
 
 @protocol INKPaletteUndoActions <NSObject>
 - (void)undo:(id)sender;
@@ -197,6 +164,7 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSNumber *> *storedSizes;
 @property (nonatomic, strong) NSMutableArray<NSButton *> *toolButtons;
 @property (nonatomic, strong) NSPopUpButton *moreButton;
+@property (nonatomic, strong) NSImage *moreIcon;
 @property (nonatomic, strong) NSButton *colorButton;
 @property (nonatomic, strong) NSColorWell *colorWell;
 @property (nonatomic, strong) NSPopUpButton *sizeButton;
@@ -253,11 +221,17 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
     _moreButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
 #if defined(GNUSTEP)
     INKPalettePopUpCell *moreCell = [[INKPalettePopUpCell alloc] initTextCell:@"More" pullsDown:YES];
-    moreCell.fittingTitle = @"More";
+    moreCell.fittingImageWidth = 16.0;
     [_moreButton setCell:moreCell];
 #endif
     _moreButton.toolTip = @"More tools";
-    [_moreButton addItemWithTitle:@"More"];
+    _moreIcon = INKPaletteGlyphImage(INKPaletteGlyphMore);
+    [_moreButton addItemWithTitle:@""];
+#if defined(GNUSTEP)
+    ((INKPalettePopUpCell *)_moreButton.cell).headerIcon = _moreIcon;
+#else
+    ((NSMenuItem *)[_moreButton itemAtIndex:0]).image = _moreIcon;
+#endif
     [self addSubview:_moreButton];
     _colorButton = [self actionButtonWithTitle:@"" toolTip:@"Colour" action:@selector(colorMenuPressed:)];
     _colorWell = [[NSColorWell alloc] initWithFrame:NSMakeRect(0, 0, 92, 26)];
@@ -696,7 +670,12 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
         }
     }
     [self.moreButton removeAllItems];
-    [self.moreButton addItemWithTitle:@"More"];
+    [self.moreButton addItemWithTitle:@""];
+#if defined(GNUSTEP)
+    ((INKPalettePopUpCell *)self.moreButton.cell).headerIcon = self.moreIcon;
+#else
+    ((NSMenuItem *)[self.moreButton itemAtIndex:0]).image = self.moreIcon;
+#endif
     for (NSNumber *number in self.tools) {
         if ([visible containsObject:number]) continue;
         [self.moreButton addItemWithTitle:[INKPalette titleForTool:(INKTool)number.integerValue]];
@@ -755,6 +734,7 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
 #if !defined(GNUSTEP)
 - (void)viewDidChangeEffectiveAppearance {
     [super viewDidChangeEffectiveAppearance];
+    self.moreIcon = INKPaletteGlyphImage(INKPaletteGlyphMore);
     [self rebuildToolButtons];
     [self rebuildColorMenu];
     [self refreshHistoryIcons];
@@ -762,6 +742,7 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
 }
 #endif
 - (void)themeChanged:(NSNotification *)notification {
+    self.moreIcon = INKPaletteGlyphImage(INKPaletteGlyphMore);
     [self rebuildToolButtons];
     [self rebuildColorMenu];
     [self refreshHistoryIcons];

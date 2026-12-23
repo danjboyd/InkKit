@@ -1,0 +1,7 @@
+<!-- Copyright (C) 2026 Daniel Boyd. SPDX-License-Identifier: GPL-2.0-or-later OR LGPL-2.1-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <g transform="translate(2 2)" fill="none" stroke="#3d3846" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M15.06 8.43 L17.19 8.76 L17.19 11.24 L15.06 11.57 L14.69 12.47 L15.96 14.21 L14.21 15.96 L12.47 14.69 L11.57 15.06 L11.24 17.19 L8.76 17.19 L8.43 15.06 L7.53 14.69 L5.79 15.96 L4.04 14.21 L5.31 12.47 L4.94 11.57 L2.81 11.24 L2.81 8.76 L4.94 8.43 L5.31 7.53 L4.04 5.79 L5.79 4.04 L7.53 5.31 L8.43 4.94 L8.76 2.81 L11.24 2.81 L11.57 4.94 L12.47 5.31 L14.21 4.04 L15.96 5.79 L14.69 7.53 Z"/>
+    <circle cx="10" cy="10" r="2.3"/>
+  </g>
+</svg>

@@ -16,7 +16,7 @@ It started as the markup tools of [ScreenshotTool](https://github.com/danjboyd/S
 | `INKText` | A text label, which can be plain, outlined, shadowed or on a background box, with an optional callout pointer. |
 | `INKLayer` | The ordered list of items. It draws them, hit-tests them, makes undoable changes and saves them. |
 | `INKOverlayView` | The transparent view you put over your canvas. It handles the tools, the mouse and the camera. |
-| `INKPalette` | An optional tool bar: tools, a colour well and widths. You can use your own controls instead. |
+| `INKPalette` | An optional tool bar: tools, a colour swatch menu, sizes and undo/redo. You can use your own controls instead. |
 
 ## Using it
 
@@ -122,6 +122,7 @@ Card Table's `CTCanvas` subclasses Trellis's `TRCanvasView`. These notes cover w
   - `make install` installs the library.
 - **Compiling InkKit's sources into your own program** (rather than linking the library): define `INK_STATIC` for those files, for example `ADDITIONAL_OBJCFLAGS += -DINK_STATIC`. On Windows, `INK_EXPORT` otherwise means `dllimport`, and every InkKit definition warns (`-Winconsistent-dllimport`, and "locally defined symbol imported" from ld.lld). See `Source/INKExport.h`.
 - **Static library with a palette named only in markup or a nib:** reference `[INKPalette class]` in compiled code so the linker includes the palette class from the archive.
+- **Palette icons:** InkKit embeds 16- and 32-pixel masks generated from its dual-licensed SVGs in `Resources/Icons`. Tool, Undo/Redo and More icons follow the control text colour; clients need no runtime icon files. Set `iconForTool` to override a tool icon.
 - **macOS:**
   - `make -f Makefile.macos check` builds `build/libInkKit.a` and runs the tests;
   - `make -f Makefile.macos demo` builds `build/InkDemo`.

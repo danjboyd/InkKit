@@ -1,0 +1,7 @@
+<!-- Copyright (C) 2026 Daniel Boyd. SPDX-License-Identifier: GPL-2.0-or-later OR LGPL-2.1-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <g fill="none" stroke="#3d3846" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="7"/>
+    <path d="M10.8 9.6 L12.4 8.5 V15.5"/>
+  </g>
+</svg>

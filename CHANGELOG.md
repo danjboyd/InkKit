@@ -13,7 +13,8 @@ Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Befo
   - Undo and redo go to a host's `undoTarget`, or the layer's undo manager, and dim when there's nothing to undo.
   - Colour and size are kept per tool, can be set with no overlay, and the delegate hears only the user's choices.
   - The bar centres in any height and follows light, dark and GNUstep theme changes.
-  - Tool icons come from the host through `iconForTool`; without them, buttons show the tool's name.
+  - Tool, undo and redo buttons show InkKit's own simple icons (drawn in code). A host can replace them through `iconForTool`; the tool's name is always the tooltip and accessibility label.
+  - Every control is sized from what it shows, so the bar fits 330 points in GNUstep's own look, Adwaita and Cromatica. The colour button is a swatch of the current colour.
 - **Tests:** `INK_TEST_ONLY=<name>` runs only the matching tests.
 
 - **Drawing redraws only the stroke's area.** While you drag with the pen, highlighter, arrow or rectangle, the overlay asks to redraw only the new segment or the shape's old and new area, not the whole view. The overlay is transparent, so a whole-view redraw also repainted the host's canvas under it on every mouse event. Tested in TestLiveStrokeRedrawsOnlyItsArea.

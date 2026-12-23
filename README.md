@@ -121,6 +121,7 @@ Card Table's `CTCanvas` subclasses Trellis's `TRCanvasView`. These notes cover w
   - `make check` runs the tests (needs a display, or Xvfb);
   - `make install` installs the library.
 - **Compiling InkKit's sources into your own program** (rather than linking the library): define `INK_STATIC` for those files, for example `ADDITIONAL_OBJCFLAGS += -DINK_STATIC`. On Windows, `INK_EXPORT` otherwise means `dllimport`, and every InkKit definition warns (`-Winconsistent-dllimport`, and "locally defined symbol imported" from ld.lld). See `Source/INKExport.h`.
+- **Static library with a palette named only in markup or a nib:** reference `[INKPalette class]` in compiled code so the linker includes the palette class from the archive.
 - **macOS:**
   - `make -f Makefile.macos check` builds `build/libInkKit.a` and runs the tests;
   - `make -f Makefile.macos demo` builds `build/InkDemo`.

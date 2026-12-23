@@ -7,23 +7,177 @@
 #include <math.h>
 
 static const CGFloat INKPaletteNaturalHeight = 44.0;
-static const CGFloat INKPaletteInset = 6.0;
+static const CGFloat INKPaletteInset = 4.0;
 #if defined(GNUSTEP)
-// Text fallbacks for Undo/Redo need room; keep the whole row useful at 280 points.
-static const CGFloat INKPaletteGap = 3.0;
-static const CGFloat INKToolButtonWidth = 28.0;
-static const CGFloat INKMoreWidth = 46.0;
-static const CGFloat INKColorWidth = 30.0;
-static const CGFloat INKSizeWidth = 46.0;
-static const CGFloat INKHistoryWidth = 40.0;
+static const CGFloat INKPaletteGap = 2.0;
 #else
-static const CGFloat INKPaletteGap = 4.0;
-static const CGFloat INKToolButtonWidth = 30.0;
-static const CGFloat INKMoreWidth = 54.0;
-static const CGFloat INKColorWidth = 34.0;
-static const CGFloat INKSizeWidth = 54.0;
-static const CGFloat INKHistoryWidth = 28.0;
+static const CGFloat INKPaletteGap = 3.0;
 #endif
+// A cell's measured width may leave its text against a theme bezel. Keep a little breathing room.
+static const CGFloat INKPaletteThemePadding = 5.0;
+
+#if defined(GNUSTEP)
+static CGFloat INKPaletteTitleWidth(NSString *title, NSFont *font) {
+    return [title sizeWithAttributes:@{NSFontAttributeName: font ?: [NSFont systemFontOfSize:12.0]}].width;
+}
+
+// GNUstep themes may give every button the same broad minimum. Measure the theme's bezel with a
+// long sample title, then apply that inset to the title actually displayed by this button.
+@interface INKPaletteButtonCell : NSButtonCell
+@end
+@implementation INKPaletteButtonCell
+- (NSSize)cellSize {
+    NSSize size = [super cellSize];
+    if (self.image && self.imagePosition == NSImageOnly) {
+        size.width = 28.0; // 16-point glyph with six points of themed bezel on either side.
+        return size;
+    }
+    NSString *original = self.title;
+    NSString *sample = @"Highlighter";
+    self.title = sample;
+    CGFloat chrome = [super cellSize].width - INKPaletteTitleWidth(sample, self.font);
+    self.title = original;
+    CGFloat content = INKPaletteTitleWidth(original, self.font);
+    size.width = ceil(content + MAX(12.0, chrome));
+    return size;
+}
+@end
+
+// A pop-up's ordinary cellSize includes its longest menu item. The bar displays only the header
+// (or selected size) and an arrow; the long tool and colour names belong in the opened menu.
+@interface INKPalettePopUpCell : NSPopUpButtonCell
+@property (nonatomic, copy) NSString *fittingTitle;
+@property (nonatomic, assign) CGFloat fittingImageWidth;
+@end
+@implementation INKPalettePopUpCell
+- (NSSize)cellSize {
+    NSSize size = [super cellSize];
+    NSString *sample = @"Highlighter";
+    NSPopUpButtonCell *probe = [[NSPopUpButtonCell alloc] initTextCell:sample pullsDown:[self pullsDown]];
+    [probe addItemWithTitle:sample];
+    probe.font = self.font;
+    CGFloat chrome = [probe cellSize].width - INKPaletteTitleWidth(sample, self.font);
+    CGFloat content = self.fittingImageWidth > 0.0 ? self.fittingImageWidth
+        : INKPaletteTitleWidth(self.fittingTitle ?: @"More", self.font);
+    size.width = ceil(content + MAX(18.0, chrome));
+    return size;
+}
+@end
+#endif
+
+typedef NS_ENUM(NSInteger, INKPaletteGlyph) {
+    INKPaletteGlyphUndo = 100,
+    INKPaletteGlyphRedo = 101
+};
+
+static void INKPaletteStroke(NSPoint a, NSPoint b, CGFloat width) {
+    NSBezierPath *line = [NSBezierPath bezierPath];
+    line.lineWidth = width;
+    [line moveToPoint:a];
+    [line lineToPoint:b];
+    [line stroke];
+}
+
+static void INKPaletteDrawGlyph(NSInteger glyph) {
+    NSBezierPath *path = [NSBezierPath bezierPath];
+    path.lineWidth = 1.5;
+    if (glyph == INKToolSelect) {
+        [path moveToPoint:NSMakePoint(2.5, 1.5)];
+        [path lineToPoint:NSMakePoint(2.5, 14)];
+        [path lineToPoint:NSMakePoint(5.5, 10.5)];
+        [path lineToPoint:NSMakePoint(8, 14)];
+        [path lineToPoint:NSMakePoint(10, 12.5)];
+        [path lineToPoint:NSMakePoint(7.5, 9)];
+        [path lineToPoint:NSMakePoint(12.5, 8.5)];
+        [path closePath]; [path stroke];
+    } else if (glyph == INKToolPen) {
+        [path moveToPoint:NSMakePoint(2, 2)];
+        [path lineToPoint:NSMakePoint(5, 7)];
+        [path lineToPoint:NSMakePoint(10.5, 12.5)];
+        [path lineToPoint:NSMakePoint(13.5, 9.5)];
+        [path lineToPoint:NSMakePoint(8, 4)];
+        [path closePath]; [path stroke];
+        INKPaletteStroke(NSMakePoint(2, 2), NSMakePoint(7.7, 7.7), 1.2);
+        NSRectFill(NSMakeRect(1.5, 1.5, 1.5, 1.5));
+    } else if (glyph == INKToolHighlighter) {
+        [path moveToPoint:NSMakePoint(3, 8)];
+        [path lineToPoint:NSMakePoint(7, 13.5)];
+        [path lineToPoint:NSMakePoint(12.5, 9.5)];
+        [path lineToPoint:NSMakePoint(8.5, 4)];
+        [path closePath]; [path stroke];
+        INKPaletteStroke(NSMakePoint(2, 2), NSMakePoint(14, 2), 2.5);
+    } else if (glyph == INKToolArrow) {
+        INKPaletteStroke(NSMakePoint(2, 3), NSMakePoint(13, 13), 1.6);
+        [path moveToPoint:NSMakePoint(7.5, 13)];
+        [path lineToPoint:NSMakePoint(13, 13)];
+        [path lineToPoint:NSMakePoint(12.5, 7.5)];
+        [path stroke];
+    } else if (glyph == INKToolRectangle) {
+        [path appendBezierPathWithRect:NSMakeRect(2.5, 3, 11, 10)];
+        [path stroke];
+    } else if (glyph == INKToolText) {
+        INKPaletteStroke(NSMakePoint(2.5, 12.5), NSMakePoint(13.5, 12.5), 1.7);
+        INKPaletteStroke(NSMakePoint(8, 12.5), NSMakePoint(8, 2), 1.7);
+        INKPaletteStroke(NSMakePoint(5, 2), NSMakePoint(11, 2), 1.7);
+    } else if (glyph == INKToolEraser) {
+        [path moveToPoint:NSMakePoint(2, 5)];
+        [path lineToPoint:NSMakePoint(8, 12)];
+        [path lineToPoint:NSMakePoint(14, 7)];
+        [path lineToPoint:NSMakePoint(8, 1.5)];
+        [path closePath]; [path stroke];
+        INKPaletteStroke(NSMakePoint(5, 2), NSMakePoint(13, 2), 1.2);
+    } else if (glyph == INKPaletteGlyphUndo || glyph == INKPaletteGlyphRedo) {
+        BOOL redo = glyph == INKPaletteGlyphRedo;
+        NSAffineTransform *flip = nil;
+        if (redo) {
+            flip = [NSAffineTransform transform];
+            [flip translateXBy:16 yBy:0];
+            [flip scaleXBy:-1 yBy:1];
+            [flip concat];
+        }
+        [path moveToPoint:NSMakePoint(13.5, 3.5)];
+        [path curveToPoint:NSMakePoint(3.5, 8) controlPoint1:NSMakePoint(14, 14)
+               controlPoint2:NSMakePoint(5.5, 14)];
+        [path stroke];
+        [path removeAllPoints];
+        [path moveToPoint:NSMakePoint(7.5, 11.5)];
+        [path lineToPoint:NSMakePoint(3, 8)];
+        [path lineToPoint:NSMakePoint(7.5, 5)];
+        [path stroke];
+        if (flip) [flip invert];
+    }
+}
+
+static NSImage *INKPaletteGlyphImage(NSInteger glyph) {
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(16, 16)];
+#if defined(GNUSTEP)
+    // The GNUstep backend draws these paths through NSImage focus, not a bitmap rep context.
+    [image lockFocus];
+    [[NSColor controlTextColor] set];
+    INKPaletteDrawGlyph(glyph);
+    [image unlockFocus];
+    return image;
+#endif
+    for (NSInteger scale = 1; scale <= 2; scale++) {
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+            pixelsWide:16 * scale pixelsHigh:16 * scale bitsPerSample:8 samplesPerPixel:4
+            hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace
+            bytesPerRow:0 bitsPerPixel:0];
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+        NSAffineTransform *transform = [NSAffineTransform transform];
+        [transform scaleXBy:scale yBy:scale];
+        [transform concat];
+        [[NSColor controlTextColor] set];
+        INKPaletteDrawGlyph(glyph);
+        [NSGraphicsContext restoreGraphicsState];
+        [image addRepresentation:rep];
+    }
+#if !defined(GNUSTEP)
+    image.template = YES;
+#endif
+    return image;
+}
 
 typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
     INKPaletteControlUndo,
@@ -43,7 +197,7 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSNumber *> *storedSizes;
 @property (nonatomic, strong) NSMutableArray<NSButton *> *toolButtons;
 @property (nonatomic, strong) NSPopUpButton *moreButton;
-@property (nonatomic, strong) NSPopUpButton *colorButton;
+@property (nonatomic, strong) NSButton *colorButton;
 @property (nonatomic, strong) NSColorWell *colorWell;
 @property (nonatomic, strong) NSPopUpButton *sizeButton;
 @property (nonatomic, strong) NSButton *undoButton;
@@ -97,15 +251,24 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
     _storedColors[@(INKToolPen)] = [NSColor colorWithDeviceRed:0.85 green:0.15 blue:0.15 alpha:1.0];
 
     _moreButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
+#if defined(GNUSTEP)
+    INKPalettePopUpCell *moreCell = [[INKPalettePopUpCell alloc] initTextCell:@"More" pullsDown:YES];
+    moreCell.fittingTitle = @"More";
+    [_moreButton setCell:moreCell];
+#endif
     _moreButton.toolTip = @"More tools";
+    [_moreButton addItemWithTitle:@"More"];
     [self addSubview:_moreButton];
-    _colorButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
-    _colorButton.toolTip = @"Colour";
-    [self addSubview:_colorButton];
+    _colorButton = [self actionButtonWithTitle:@"" toolTip:@"Colour" action:@selector(colorMenuPressed:)];
     _colorWell = [[NSColorWell alloc] initWithFrame:NSMakeRect(0, 0, 92, 26)];
     _colorWell.target = self;
     _colorWell.action = @selector(colorWellChanged:);
     _sizeButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+#if defined(GNUSTEP)
+    INKPalettePopUpCell *sizeCell = [[INKPalettePopUpCell alloc] initTextCell:@"XL" pullsDown:NO];
+    sizeCell.fittingTitle = @"XL";
+    [_sizeButton setCell:sizeCell];
+#endif
     _sizeButton.toolTip = @"Size";
     _sizeButton.target = self;
     _sizeButton.action = @selector(sizeChosen:);
@@ -118,8 +281,9 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
     _undoButton = [self actionButtonWithTitle:@"↶" toolTip:@"Undo" action:@selector(undoPressed:)];
     _redoButton = [self actionButtonWithTitle:@"↷" toolTip:@"Redo" action:@selector(redoPressed:)];
 #endif
-    [self rebuildToolButtons];
+    [self refreshHistoryIcons];
     [self rebuildColorMenu];
+    [self rebuildToolButtons];
     [self refresh];
 #if defined(GNUSTEP)
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(themeChanged:)
@@ -134,6 +298,9 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
 
 - (NSButton *)actionButtonWithTitle:(NSString *)title toolTip:(NSString *)tip action:(SEL)action {
     NSButton *button = [[NSButton alloc] initWithFrame:NSZeroRect];
+#if defined(GNUSTEP)
+    [button setCell:[[INKPaletteButtonCell alloc] init]];
+#endif
     button.title = title;
     button.toolTip = tip;
     button.target = self;
@@ -148,6 +315,15 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
 #endif
     [self addSubview:button];
     return button;
+}
+
+- (void)refreshHistoryIcons {
+    self.undoButton.image = INKPaletteGlyphImage(INKPaletteGlyphUndo);
+    self.redoButton.image = INKPaletteGlyphImage(INKPaletteGlyphRedo);
+    self.undoButton.imagePosition = NSImageOnly;
+    self.redoButton.imagePosition = NSImageOnly;
+    self.undoButton.title = @"";
+    self.redoButton.title = @"";
 }
 
 - (void)setOverlay:(INKOverlayView *)overlay {
@@ -280,7 +456,7 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
     [self.toolButtons removeAllObjects];
     for (NSNumber *number in self.tools) {
         INKTool tool = (INKTool)number.integerValue;
-        NSButton *button = [self actionButtonWithTitle:[[INKPalette titleForTool:tool] substringToIndex:1]
+        NSButton *button = [self actionButtonWithTitle:[INKPalette titleForTool:tool]
                                             toolTip:[INKPalette titleForTool:tool] action:@selector(toolClicked:)];
 #if defined(GNUSTEP)
         [button setButtonType:NSPushOnPushOffButton];
@@ -289,6 +465,7 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
 #endif
         button.tag = tool;
         NSImage *icon = self.iconForTool ? self.iconForTool(tool) : nil;
+        if (!icon) icon = INKPaletteGlyphImage(tool);
         if (icon) {
 #if !defined(GNUSTEP)
             icon.template = YES;
@@ -302,17 +479,48 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
     [self layoutControls];
 }
 
+- (NSImage *)swatchImageForColor:(NSColor *)color {
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(16.0, 16.0)];
+#if defined(GNUSTEP)
+    NSColor *rgb = [color colorUsingColorSpaceName:NSDeviceRGBColorSpace] ?: color;
+#else
+    NSColor *rgb = [color colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]] ?: color;
+#endif
+    CGFloat brightness = 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent
+                       + 0.0722 * rgb.blueComponent;
+    NSColor *border = brightness > 0.55 ? [NSColor colorWithDeviceWhite:0.22 alpha:1.0]
+                                       : [NSColor colorWithDeviceWhite:0.88 alpha:1.0];
+    [image lockFocus];
+    NSBezierPath *rounded = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0.5, 0.5, 15.0, 15.0)
+                                                           xRadius:3.0 yRadius:3.0];
+    [color setFill];
+    [rounded fill];
+    [border setStroke];
+    rounded.lineWidth = 1.0;
+    [rounded stroke];
+    [image unlockFocus];
+    return image;
+}
+
+- (void)updateColorSwatch {
+    NSImage *image = [self swatchImageForColor:[self colorForTool:_selectedTool]];
+    self.colorButton.image = image;
+    self.colorButton.imagePosition = NSImageOnly;
+}
+
 - (void)rebuildColorMenu {
-    [self.colorButton removeAllItems];
-    [self.colorButton addItemWithTitle:@"Colour"];
+    NSMenu *menu = self.colorButton.menu ?: [[NSMenu alloc] initWithTitle:@"Colour"];
+    while (menu.numberOfItems > 0) [menu removeItemAtIndex:0];
+    NSMenuItem *heading = [[NSMenuItem alloc] initWithTitle:@"Colour" action:nil keyEquivalent:@""];
+    heading.enabled = NO;
+    [menu addItem:heading];
     NSArray *names = @[@"Red", @"Yellow", @"Blue", @"Green", @"Black", @"White"];
     for (NSUInteger index = 0; index < self.swatchColors.count; index++) {
         NSString *name = index < names.count ? names[index] : [NSString stringWithFormat:@"Colour %lu", (unsigned long)(index + 1)];
-        [self.colorButton addItemWithTitle:name];
-        NSMenuItem *item = (NSMenuItem *)self.colorButton.lastItem;
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:name action:@selector(swatchChosen:) keyEquivalent:@""];
         item.tag = (NSInteger)index;
         item.target = self;
-        item.action = @selector(swatchChosen:);
+        [menu addItem:item];
     }
 #if defined(GNUSTEP)
     // GNUstep menus cannot host views: the item opens the colour panel through the well instead.
@@ -322,7 +530,14 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
     NSMenuItem *wellItem = [[NSMenuItem alloc] initWithTitle:@"Other colour" action:nil keyEquivalent:@""];
     wellItem.view = self.colorWell;
 #endif
-    [self.colorButton.menu addItem:wellItem];
+    [menu addItem:wellItem];
+    self.colorButton.menu = menu;
+    [self updateColorSwatch];
+}
+
+- (void)colorMenuPressed:(id)sender {
+    NSEvent *event = [NSApp currentEvent];
+    if (event) [NSMenu popUpContextMenu:self.colorButton.menu withEvent:event forView:self.colorButton];
 }
 
 - (void)toolClicked:(NSButton *)sender { [self chooseTool:(INKTool)sender.tag]; }
@@ -387,14 +602,48 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
     [self refresh];
 }
 
-- (NSSize)preferredSize {
-    CGFloat withoutMore = [self fixedControlsWidth] - INKMoreWidth - INKPaletteGap;
-    return NSMakeSize(withoutMore + self.tools.count * (INKToolButtonWidth + INKPaletteGap), INKPaletteNaturalHeight);
+- (CGFloat)fittedWidth:(NSControl *)control {
+    CGFloat width = ceil([[control cell] cellSize].width) + INKPaletteThemePadding;
+    if ([control isKindOfClass:[NSButton class]]) {
+        NSButton *button = (NSButton *)control;
+        if (button.image && button.imagePosition == NSImageOnly) width = MAX(30.0, width);
+    }
+    return width;
 }
-- (CGFloat)minimumUsefulWidth { return [self fixedControlsWidth] + INKToolButtonWidth + INKPaletteGap; }
-- (CGFloat)fixedControlsWidth {
-    // Padding, colour, size, undo, redo and More, plus the gaps between them.
-    return 2 * INKPaletteInset + INKColorWidth + INKSizeWidth + 2 * INKHistoryWidth + INKMoreWidth + 5 * INKPaletteGap;
+
+- (CGFloat)fittedSizeWidth {
+    NSInteger selected = self.sizeButton.indexOfSelectedItem;
+    [self.sizeButton selectItemAtIndex:3]; // XL is the widest title, including the pop-up arrow.
+    CGFloat width = [self fittedWidth:self.sizeButton];
+    if (selected >= 0) [self.sizeButton selectItemAtIndex:selected];
+    return width;
+}
+
+- (CGFloat)rowWidthForTools:(NSArray<NSNumber *> *)visible includeMore:(BOOL)includeMore
+                 showColor:(BOOL)showColor showSize:(BOOL)showSize {
+    CGFloat width = 2.0 * INKPaletteInset;
+    NSUInteger count = 2; // Undo and Redo always stay in the row.
+    width += [self fittedWidth:self.undoButton] + [self fittedWidth:self.redoButton];
+    if (showColor) { width += [self fittedWidth:self.colorButton]; count++; }
+    if (showSize) { width += [self fittedSizeWidth]; count++; }
+    if (includeMore) { width += [self fittedWidth:self.moreButton]; count++; }
+    for (NSNumber *tool in visible) {
+        NSUInteger index = [self.tools indexOfObject:tool];
+        if (index < self.toolButtons.count) {
+            width += [self fittedWidth:self.toolButtons[index]];
+            count++;
+        }
+    }
+    return width + (count > 0 ? count - 1 : 0) * INKPaletteGap;
+}
+
+- (NSSize)preferredSize {
+    return NSMakeSize([self rowWidthForTools:self.tools includeMore:NO showColor:YES showSize:YES],
+                      INKPaletteNaturalHeight);
+}
+- (CGFloat)minimumUsefulWidth {
+    NSNumber *chosen = @(self.overlay && self.overlay.tool != INKToolNone ? self.overlay.tool : _selectedTool);
+    return [self rowWidthForTools:@[chosen] includeMore:YES showColor:NO showSize:NO];
 }
 - (void)setFrameSize:(NSSize)newSize {
     [super setFrameSize:newSize];
@@ -413,24 +662,37 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
     CGFloat width = NSWidth(self.bounds);
     CGFloat x = INKPaletteInset;
     CGFloat y = floor((NSHeight(self.bounds) - 28.0) * 0.5);
-    CGFloat other = [self fixedControlsWidth] - INKMoreWidth - INKPaletteGap;
-    NSInteger visibleCount = (NSInteger)floor((width - other) / (INKToolButtonWidth + INKPaletteGap));
-    BOOL overflow = visibleCount < (NSInteger)self.tools.count;
-    if (overflow) visibleCount = (NSInteger)floor((width - [self fixedControlsWidth]) / (INKToolButtonWidth + INKPaletteGap));
-    visibleCount = MAX(0, MIN(visibleCount, (NSInteger)self.tools.count));
-    NSMutableArray<NSNumber *> *visible = [[self.tools subarrayWithRange:NSMakeRange(0, (NSUInteger)visibleCount)] mutableCopy];
-    NSNumber *chosen = @(self.overlay ? self.overlay.tool : _selectedTool);
-    if (visibleCount > 0 && [self.tools containsObject:chosen] && ![visible containsObject:chosen]) {
-        [visible removeLastObject];
-        [visible addObject:chosen];
+    BOOL overflow = [self preferredSize].width > width;
+    BOOL showColor = YES, showSize = YES;
+    NSMutableArray<NSNumber *> *visible = [NSMutableArray array];
+    if (!overflow) {
+        [visible addObjectsFromArray:self.tools];
+    } else {
+        NSNumber *chosen = @(self.overlay && self.overlay.tool != INKToolNone ? self.overlay.tool : _selectedTool);
+        if ([self.tools containsObject:chosen]) [visible addObject:chosen];
+        else if (self.tools.count) [visible addObject:self.tools[0]];
+        // At very narrow widths the chosen full name and history take priority. Hidden auxiliary
+        // controls return as soon as their measured widths fit again.
+        if ([self rowWidthForTools:visible includeMore:YES showColor:showColor showSize:showSize] > width)
+            showSize = NO;
+        if ([self rowWidthForTools:visible includeMore:YES showColor:showColor showSize:showSize] > width)
+            showColor = NO;
+        for (NSNumber *tool in self.tools) {
+            if ([visible containsObject:tool]) continue;
+            NSMutableArray *candidate = [visible mutableCopy];
+            [candidate addObject:tool];
+            if ([self rowWidthForTools:candidate includeMore:YES showColor:showColor showSize:showSize] <= width)
+                [visible addObject:tool];
+        }
     }
     for (NSUInteger index = 0; index < self.toolButtons.count; index++) {
         NSButton *button = self.toolButtons[index];
         BOOL show = [visible containsObject:self.tools[index]];
         button.hidden = !show;
         if (show) {
-            button.frame = NSMakeRect(x, y, INKToolButtonWidth, 28.0);
-            x += INKToolButtonWidth + INKPaletteGap;
+            CGFloat controlWidth = [self fittedWidth:button];
+            button.frame = NSMakeRect(x, y, controlWidth, 28.0);
+            x += controlWidth + INKPaletteGap;
         }
     }
     [self.moreButton removeAllItems];
@@ -444,11 +706,27 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
         item.action = @selector(moreToolClicked:);
     }
     self.moreButton.hidden = !overflow;
-    if (overflow) { self.moreButton.frame = NSMakeRect(x, y, INKMoreWidth, 28.0); x += INKMoreWidth + INKPaletteGap; }
-    self.colorButton.frame = NSMakeRect(x, y, INKColorWidth, 28.0); x += INKColorWidth + INKPaletteGap;
-    self.sizeButton.frame = NSMakeRect(x, y, INKSizeWidth, 28.0); x += INKSizeWidth + INKPaletteGap;
-    self.undoButton.frame = NSMakeRect(x, y, INKHistoryWidth, 28.0); x += INKHistoryWidth + INKPaletteGap;
-    self.redoButton.frame = NSMakeRect(x, y, INKHistoryWidth, 28.0);
+    if (overflow) {
+        CGFloat controlWidth = [self fittedWidth:self.moreButton];
+        self.moreButton.frame = NSMakeRect(x, y, controlWidth, 28.0);
+        x += controlWidth + INKPaletteGap;
+    }
+    self.colorButton.hidden = !showColor;
+    if (showColor) {
+        CGFloat controlWidth = [self fittedWidth:self.colorButton];
+        self.colorButton.frame = NSMakeRect(x, y, controlWidth, 28.0);
+        x += controlWidth + INKPaletteGap;
+    }
+    self.sizeButton.hidden = !showSize;
+    if (showSize) {
+        CGFloat controlWidth = [self fittedSizeWidth];
+        self.sizeButton.frame = NSMakeRect(x, y, controlWidth, 28.0);
+        x += controlWidth + INKPaletteGap;
+    }
+    CGFloat undoWidth = [self fittedWidth:self.undoButton];
+    self.undoButton.frame = NSMakeRect(x, y, undoWidth, 28.0);
+    x += undoWidth + INKPaletteGap;
+    self.redoButton.frame = NSMakeRect(x, y, [self fittedWidth:self.redoButton], 28.0);
 }
 
 - (void)refresh {
@@ -467,6 +745,7 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
 #endif
     }
     self.colorWell.color = [self colorForTool:tool];
+    [self updateColorSwatch];
     [self.sizeButton selectItemAtIndex:(NSInteger)[self sizePresetForTool:tool]];
     self.sizeButton.enabled = tool == INKToolPen || tool == INKToolHighlighter || tool == INKToolArrow || tool == INKToolRectangle || tool == INKToolText;
     self.undoButton.enabled = [self enabledForUndoAction:@selector(undo:)];
@@ -478,12 +757,14 @@ typedef NS_ENUM(NSInteger, INKPaletteControlKind) {
     [super viewDidChangeEffectiveAppearance];
     [self rebuildToolButtons];
     [self rebuildColorMenu];
+    [self refreshHistoryIcons];
     [self refresh];
 }
 #endif
 - (void)themeChanged:(NSNotification *)notification {
     [self rebuildToolButtons];
     [self rebuildColorMenu];
+    [self refreshHistoryIcons];
     [self refresh];
 }
 

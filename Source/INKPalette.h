@@ -55,11 +55,11 @@ typedef NS_ENUM(NSInteger, INKPaletteSizePreset) {
 /// rectangle, text, eraser. INKToolNone is reached by clicking the active tool again or Esc.
 /// Tools that do not fit move into More. Changes lay out on the next layout pass.
 @property (nonatomic, copy) NSArray<NSNumber *> *tools;
-/// Optional template image provider; nil uses a glyph placeholder. The tool name remains the
+/// Optional template image provider; nil uses InkKit's own generic tool icon. The tool name remains the
 /// tooltip and accessibility label. Changes lay out on the next layout pass.
 @property (nonatomic, copy, nullable) NSImage * _Nullable (^iconForTool)(INKTool tool);
 
-/// Six ScreenshotTool colours by default; a colour well offers other colours.
+/// Six ScreenshotTool colours by default; the colour swatch button opens a menu with a colour well.
 @property (nonatomic, copy) NSArray<NSColor *> *swatchColors;
 /// Active tool colour, updated on the overlay when present. Setting it does not notify the delegate.
 @property (nonatomic, copy) NSColor *selectedColor;
@@ -86,7 +86,8 @@ typedef NS_ENUM(NSInteger, INKPaletteSizePreset) {
 /// view's actual height, including 43 points. At narrow widths tools enter More, while the
 /// chosen tool stays visible.
 - (NSSize)preferredSize;
-/// Narrowest width with colour, size, undo/redo and More.
+/// Narrowest measured width with a chosen tool, More, and undo/redo. At narrow widths colour
+/// and size hide to keep the chosen tool and history controls fully visible.
 - (CGFloat)minimumUsefulWidth;
 /// Updates the controls from the overlay (done automatically when its tool changes). If the host
 /// replaces overlay.inkLayer while using its undo manager as the fallback, call -refresh to

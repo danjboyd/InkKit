@@ -1835,10 +1835,40 @@ static void TestOverlayRendering(void) {
 
 static void TestPalette(void) {
     INKOverlayView *overlay = MakeOverlay();
-    INKPalette *palette = [[INKPalette alloc] initWithFrame:NSMakeRect(0, 0, 600, 43)];
+    INKPalette *palette = [[INKPalette alloc] initWithFrame:NSMakeRect(0, 0, 1300, 43)];
     palette.overlay = overlay;
-    CHECK([palette preferredSize].width > 330 && Near([palette preferredSize].height, 44), @"the palette has one natural row");
+    CGFloat allToolsWidth = [palette preferredSize].width;
+    CHECK(allToolsWidth > 330 && Near([palette preferredSize].height, 44), @"the palette has one natural row");
     NSArray<NSButton *> *tools = [palette valueForKey:@"toolButtons"];
+#if defined(GNUSTEP)
+    CHECK(allToolsWidth < 700.0, @"seven named tools fit a useful preferred width (%g)", allToolsWidth);
+#endif
+    CHECK([tools[0].toolTip isEqualToString:@"Select"] && [tools[2].toolTip isEqualToString:@"Highlighter"]
+          && tools[0].image != nil && tools[2].image != nil,
+          @"default tool icons retain the full names as help");
+#if defined(GNUSTEP)
+    CHECK(tools[0].image != nil, @"GNUstep draws a focused default glyph image");
+#else
+    CHECK(tools[0].image.representations.count >= 2,
+          @"default glyph has separate 1x and 2x bitmap representations");
+#endif
+    CGFloat placedWidth = 8.0;
+    NSUInteger placedCount = 0;
+    BOOL cellsFit = YES;
+    for (NSView *view in palette.subviews) {
+        if ([view isHidden] || ![view isKindOfClass:[NSControl class]]) continue;
+        NSControl *control = (NSControl *)view;
+        placedWidth += NSWidth(control.frame);
+        placedCount++;
+        if (NSWidth(control.frame) + 0.01 < [[control cell] cellSize].width) cellsFit = NO;
+    }
+#if defined(GNUSTEP)
+    placedWidth += (placedCount - 1) * 2.0;
+#else
+    placedWidth += (placedCount - 1) * 3.0;
+#endif
+    CHECK(cellsFit, @"every visible control is at least as wide as its fitted cell");
+    CHECK(Near(placedWidth, allToolsWidth), @"preferredSize sums fitted control widths and gaps (%g, %g)", placedWidth, allToolsWidth);
     NSButton *pen = tools[1];
     [palette performSelector:@selector(toolClicked:) withObject:pen];
     CHECK(overlay.tool == INKToolPen, @"clicking Pen picks the pen");
@@ -1848,16 +1878,46 @@ static void TestPalette(void) {
     palette.frame = NSMakeRect(0, 0, 330, 43);
     CHECK(![tools[6] isHidden] && [[palette valueForKey:@"moreButton"] isHidden] == NO,
           @"at 330 the chosen tool stays visible and other tools move into More");
+#if defined(GNUSTEP)
+    CHECK(![[palette valueForKey:@"colorButton"] isHidden] && ![[palette valueForKey:@"sizeButton"] isHidden]
+          && ![[palette valueForKey:@"undoButton"] isHidden] && ![[palette valueForKey:@"redoButton"] isHidden],
+          @"at 330 colour, size and history remain visible beside the chosen tool and More");
+#endif
     CHECK(Near(NSMidY(tools[6].frame), 21.0), @"controls centre in a 43-point row");
     palette.frame = NSMakeRect(0, 0, 280, 43);
     CHECK(![tools[6] isHidden] && [tools[0] isHidden], @"at 280 the chosen last tool still stays visible");
+    BOOL narrowCellsFit = YES;
+    CGFloat narrowRightEdge = 0.0;
+    for (NSView *view in palette.subviews) {
+        if ([view isHidden] || ![view isKindOfClass:[NSControl class]]) continue;
+        NSControl *control = (NSControl *)view;
+        if (NSWidth(control.frame) + 0.01 < [[control cell] cellSize].width) narrowCellsFit = NO;
+        narrowRightEdge = MAX(narrowRightEdge, NSMaxX(control.frame));
+    }
+    CHECK(narrowCellsFit && narrowRightEdge <= 280.0,
+          @"280-point row keeps full controls on screen (right edge %g)", narrowRightEdge);
+    overlay.tool = INKToolHighlighter;
+    narrowRightEdge = 0.0;
+    for (NSView *view in palette.subviews)
+        if (![view isHidden]) narrowRightEdge = MAX(narrowRightEdge, NSMaxX(view.frame));
+    CHECK(![tools[2] isHidden] && narrowRightEdge <= 280.0,
+          @"280-point row keeps the longest chosen tool visible (right edge %g)", narrowRightEdge);
+    overlay.tool = INKToolEraser;
     NSPopUpButton *more = [palette valueForKey:@"moreButton"];
     CHECK([more.menu itemWithTitle:@"Select"] != nil, @"More contains the displaced tool");
-    NSPopUpButton *colors = [palette valueForKey:@"colorButton"];
+    NSButton *colors = [palette valueForKey:@"colorButton"];
     CHECK(colors.menu.itemArray.count == 8, @"six swatches plus colour well live in one menu");
 
     palette.overlay = nil;
     [palette setColor:[NSColor blueColor] forTool:INKToolPen];
+    // The active colour appears on the pull-down header, even before an overlay is attached.
+    overlay.tool = INKToolPen;
+    palette.overlay = overlay;
+    NSBitmapImageRep *colorRep = [[NSBitmapImageRep alloc] initWithData:[[colors image] TIFFRepresentation]];
+    NSColor *swatchCenter = [colorRep colorAtX:8 y:8];
+    CHECK(colorRep != nil && swatchCenter.blueComponent > 0.9 && swatchCenter.redComponent < 0.1,
+          @"colour button image follows the selected colour (%@)", swatchCenter);
+    palette.overlay = nil;
     [palette setSizePreset:INKPaletteSizeLarge forTool:INKToolPen];
     [palette setColor:[NSColor yellowColor] forTool:INKToolHighlighter];
     [palette setSizePreset:INKPaletteSizeExtraLarge forTool:INKToolHighlighter];
@@ -1891,6 +1951,8 @@ static void TestPalette(void) {
 
     NSButton *undoButton = [palette valueForKey:@"undoButton"];
     NSButton *redoButton = [palette valueForKey:@"redoButton"];
+    CHECK(undoButton.image != nil && redoButton.image != nil && [undoButton.toolTip isEqualToString:@"Undo"],
+          @"history buttons have generic arrows and full help names");
     host.allowUndo = NO;
     palette.undoTarget = host;
     CHECK(![undoButton isEnabled] && ![redoButton isEnabled], @"custom validating target can disable undo and redo");
@@ -1916,11 +1978,13 @@ static void TestPalette(void) {
           @"opt-in ScreenshotTool image-relative text value");
 
     __block NSInteger iconRequests = 0;
-    palette.iconForTool = ^NSImage *(INKTool tool) { iconRequests++; return nil; };
-    CHECK(iconRequests == 7 && [tools[1].toolTip isEqualToString:@"Pen"],
-          @"one icon loader covers all tools and names remain available to assistive help");
+    NSImage *hostPenIcon = [[NSImage alloc] initWithSize:NSMakeSize(16, 16)];
+    palette.iconForTool = ^NSImage *(INKTool tool) { iconRequests++; return tool == INKToolPen ? hostPenIcon : nil; };
+    NSArray<NSButton *> *hostIconButtons = [palette valueForKey:@"toolButtons"];
+    CHECK(iconRequests == 7 && hostIconButtons[1].image == hostPenIcon && [hostIconButtons[1].toolTip isEqualToString:@"Pen"],
+          @"host icon overrides the default while names remain available to assistive help");
     palette.tools = @[@(INKToolSelect), @(INKToolPen)];
-    CHECK([[palette valueForKey:@"toolButtons"] count] == 2 && [palette preferredSize].width < 330,
+    CHECK([[palette valueForKey:@"toolButtons"] count] == 2 && [palette preferredSize].width < allToolsWidth,
           @"host can choose its ordered tool subset");
     INKOverlayView *replacement = MakeOverlay();
     replacement.tool = INKToolPen;

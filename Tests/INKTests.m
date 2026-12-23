@@ -1829,6 +1829,8 @@ static void TestPalette(void) {
 /// Runs one test; an exception fails it and the run carries on (GNUstep would otherwise put up
 /// a modal panel and hang a headless run).
 static void RunTest(const char *name, void (*test)(void)) {
+    const char *only = getenv("INK_TEST_ONLY");
+    if (only && strcmp(only, name) != 0) return;
     @try {
         test();
     } @catch (NSException *exception) {

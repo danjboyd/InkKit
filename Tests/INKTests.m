@@ -833,11 +833,35 @@ static void TestCopyPaste(void) {
     CHECK(other.inkLayer.items.count == 1, @"another overlay (another table) pastes it too");
 }
 
-#if !defined(GNUSTEP)
+/// Stands in for a pasteboard, with the methods the overlay calls: GNUstep's needs a server, which a
+/// headless run may not have.
+@interface TestPasteboard : NSObject
+@property (nonatomic, strong) NSMutableDictionary<NSString *, id> *contents;
+@end
+@implementation TestPasteboard
+- (NSArray *)types { return self.contents.allKeys ?: @[]; }
+- (NSInteger)declareTypes:(NSArray *)types owner:(id)owner {
+    self.contents = [NSMutableDictionary dictionary];
+    return 1;
+}
+- (BOOL)setPropertyList:(id)plist forType:(NSString *)type {
+    self.contents[type] = plist;
+    return YES;
+}
+- (id)propertyListForType:(NSString *)type { return self.contents[type]; }
+- (NSString *)availableTypeFromArray:(NSArray *)types {
+    for (NSString *type in types) {
+        if (self.contents[type]) return type;
+    }
+    return nil;
+}
+@end
+
 /// Something else copied after the ink is what the user would paste, so the old ink stays put.
 static void TestPasteLeavesOlderInkAlone(void) {
     INKOverlayView *overlay = MakeOverlay();
-    overlay.pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    TestPasteboard *board = [[TestPasteboard alloc] init];
+    overlay.pasteboard = (NSPasteboard *)(id)board;
     NSUndoManager *undo = overlay.inkLayer.undoManager;
     INKStroke *stroke = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:3.0];
     [stroke addPoint:NSMakePoint(10, 10)];
@@ -847,19 +871,17 @@ static void TestPasteLeavesOlderInkAlone(void) {
     [overlay selectItems:@[stroke]];
     [overlay copy:nil];
     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@""];
-    CHECK([(id<NSMenuItemValidation>)overlay validateMenuItem:item], @"copied ink can be pasted");
+    CHECK([(id)overlay validateMenuItem:item], @"copied ink can be pasted");
 
-    [overlay.pasteboard clearContents];
-    [overlay.pasteboard setString:@"words from another app" forType:NSPasteboardTypeString];
-    CHECK(![(id<NSMenuItemValidation>)overlay validateMenuItem:item], @"Paste is off once something else is on the pasteboard");
+    board.contents = [@{ @"public.utf8-plain-text": @"words from another app" } mutableCopy];
+    CHECK(![(id)overlay validateMenuItem:item], @"Paste is off once something else is on the pasteboard");
     Grouped(undo, ^{ [overlay paste:nil]; });
     CHECK(overlay.inkLayer.items.count == 1, @"and doesn't bring back the older ink (%lu)", (unsigned long)overlay.inkLayer.items.count);
 
-    [overlay.pasteboard clearContents];
+    board.contents = nil;
     Grouped(undo, ^{ [overlay paste:nil]; });
     CHECK(overlay.inkLayer.items.count == 2, @"an empty pasteboard still pastes the ink kept in the process");
 }
-#endif
 
 /// A ScreenshotTool label keeps its saved box, and so must its copies: a pointer drag, a pointer
 /// switched on or a copied layer would otherwise shift right-aligned and centred text.
@@ -881,9 +903,9 @@ static void TestInfiniteNumbersAreRefused(void) {
     NSDictionary *stroke = @{ @"kind": @"stroke", @"type": @0, @"color": @"1,0,0,1", @"lineWidth": huge,
                               @"points": @[@[@1, @2], @[@30, @40]] };
     CHECK(isfinite([INKStroke strokeWithPlistRepresentation:stroke].lineWidth), @"an infinite line width falls back");
-    NSMutableDictionary *far = [stroke mutableCopy];
-    far[@"points"] = @[@[@1, @2], @[huge, @40]];
-    CHECK([INKStroke strokeWithPlistRepresentation:far] == nil, @"a stroke with an infinite point is refused");
+    NSMutableDictionary *unbounded = [stroke mutableCopy];
+    unbounded[@"points"] = @[@[@1, @2], @[huge, @40]];
+    CHECK([INKStroke strokeWithPlistRepresentation:unbounded] == nil, @"a stroke with an infinite point is refused");
     INKText *label = [INKText textWithPlistRepresentation:@{ @"kind": @"text", @"text": @"Note", @"fontSize": huge,
         @"origin": @[huge, @5], @"maxWidth": huge }];
     CHECK(label && isfinite(label.font.pointSize) && isfinite(label.origin.x) && isfinite(label.maxWidth), @"a label reads with finite values");
@@ -2227,9 +2249,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestScreenshotToolStrokeForm);
         RUN(TestNudgeAndSelectAll);
         RUN(TestCopyPaste);
-#if !defined(GNUSTEP)
         RUN(TestPasteLeavesOlderInkAlone);
-#endif
         RUN(TestLabelCopiesKeepTheirBox);
         RUN(TestInfiniteNumbersAreRefused);
         RUN(TestScreenshotToolProject);

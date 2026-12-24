@@ -396,8 +396,8 @@ static NSData *InkPNG(NSBitmapImageRep *rep) {
 
 | What | On macOS | On GNUstep |
 | --- | --- | --- |
-| Drawing offscreen | A bitmap context works | Lock focus on an `NSImage`, as in `InkBitmap` above. Drawing into a bitmap context can stay blank, and flushing it can crash without a display. |
-| PNGs with see-through pixels | Saved as drawn | GNUstep GUI 0.32.0 can save partly transparent pixels too dark. Export over an opaque background, as `InkBitmap` does. |
+| Drawing offscreen | A bitmap context works | Lock focus on an `NSImage`, as in `InkBitmap` above. Drawing into a bitmap context can stay blank, and flushing it can crash: on X11 without a display, and on Windows even with one. |
+| PNGs with see-through pixels | Saved as drawn | GNUstep GUI can save partly transparent pixels too dark (0.32.0, and the development version as of December 2026). Export over an opaque background, as `InkBitmap` does. |
 | Fonts | Always available | Call `[NSApplication sharedApplication]` before you create a font or a label, even in a command-line tool. |
 | Scroll and pinch | `scrollingDeltaX/Y`, `magnification` | `deltaX/Y` only. `Examples/InkDemo.m` handles both. |
 | Text widths | – | The same font name can measure differently. Set `widthIsFixed` on labels whose line breaks must not change. |

@@ -133,7 +133,12 @@ static void CheckSaving(NSString *path) {
     [[@"{ not json" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:path atomically:YES];
     TableController *damaged = Controller(path);
     Check(![damaged loadInk:NULL] && damaged.inkIsReadOnly, "a damaged file is refused");
-    for (TableController *each in @[table, again, unregistered, newer, damaged]) {
+
+    // A folder where the file should be: it's there, but it can't be read.
+    TableController *unreadable = Controller(NSTemporaryDirectory());
+    error = nil;
+    Check(![unreadable loadInk:&error] && error != nil && unreadable.inkIsReadOnly, "a file that can't be read gives an error");
+    for (TableController *each in @[table, again, unregistered, newer, damaged, unreadable]) {
         [NSObject cancelPreviousPerformRequestsWithTarget:each];
     }
     [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];

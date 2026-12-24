@@ -573,12 +573,14 @@ static NSImage *INKPaletteGlyphImage(NSInteger glyph) {
     return YES;
 }
 - (void)undoPressed:(id)sender {
+    [self.overlay commitNudge]; // a move still gathering is the newest step
     NSUndoManager *manager = [self effectiveUndoManager];
     if (manager) [manager undo];
     else if ([self.undoTarget respondsToSelector:@selector(undo:)]) [(id<INKPaletteUndoActions>)self.undoTarget undo:self];
     [self refresh];
 }
 - (void)redoPressed:(id)sender {
+    [self.overlay commitNudge];
     NSUndoManager *manager = [self effectiveUndoManager];
     if (manager) [manager redo];
     else if ([self.undoTarget respondsToSelector:@selector(redo:)]) [(id<INKPaletteUndoActions>)self.undoTarget redo:self];

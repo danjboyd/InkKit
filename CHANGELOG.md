@@ -20,6 +20,7 @@ Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Befo
 - **Fixes:**
   - Paste no longer brings back older ink after something else has been copied, and the menu item is off then. The ink kept in the process still pastes when the pasteboard is empty or its server isn't running.
   - A copy of a label keeps its box. Copying used to fit the box to the text again, so dragging a pointer on a right-aligned or centred ScreenshotTool label moved its text.
+  - INKPalette's Undo takes back an arrow-key move made less than half a second ago. It used to undo the step before, and the move then landed. A host's own undo command should call `-commitNudge` first.
   - Infinite numbers in saved ink are refused or replaced, as NaN already was.
 
 - **Drawing redraws only the stroke's area.** While you drag with the pen, highlighter, arrow or rectangle, the overlay asks to redraw only the new segment or the shape's old and new area, not the whole view. The overlay is transparent, so a whole-view redraw also repainted the host's canvas under it on every mouse event. Tested in TestLiveStrokeRedrawsOnlyItsArea.

@@ -2155,6 +2155,30 @@ static void TestPalette(void) {
     CHECK([undoButton isEnabled], @"refresh rebinds fallback undo after a host replaces inkLayer");
 }
 
+/// Undo pressed within half a second of an arrow key takes back that move, not the step before it.
+static void TestPaletteUndoTakesBackANudge(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    NSUndoManager *undo = [[NSUndoManager alloc] init]; // groups by event, as a window's does
+    [gKeepAlive addObject:undo];
+    overlay.inkLayer.undoManager = undo;
+    INKPalette *palette = [[INKPalette alloc] initWithFrame:NSMakeRect(0, 0, 900, 44)];
+    palette.overlay = overlay;
+    INKStroke *stroke = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:3.0];
+    [stroke addPoint:NSMakePoint(10, 10)];
+    [stroke addPoint:NSMakePoint(40, 40)];
+    [overlay.inkLayer addItem:stroke actionName:@"Pen"];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]]; // closes that event's group
+    while (undo.groupingLevel > 0) [undo endUndoGrouping];
+    NSRect before = [stroke bounds];
+    overlay.tool = INKToolSelect;
+    [overlay selectItems:@[stroke]];
+    [overlay nudgeSelectionByViewDelta:NSMakePoint(10, 0)];
+    [palette performSelector:@selector(undoPressed:) withObject:nil];
+    CHECK(overlay.inkLayer.items.count == 1, @"the stroke is still there (%lu)", (unsigned long)overlay.inkLayer.items.count);
+    CHECK(NSEqualRects([stroke bounds], before), @"back where it was %@", NSStringFromRect([stroke bounds]));
+    CHECK(undo.canRedo && undo.canUndo, @"the move can be redone, and the stroke still undone");
+}
+
 /// Runs one test; an exception fails it and the run carries on (GNUstep would otherwise put up
 /// a modal panel and hang a headless run).
 static void RunTest(const char *name, void (*test)(void)) {
@@ -2190,6 +2214,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestOverlayText);
         RUN(TestOverlayRendering);
         RUN(TestPalette);
+        RUN(TestPaletteUndoTakesBackANudge);
 #if defined(GNUSTEP)
         RUN(TestPaletteMeasuresWithoutPopUps);
 #endif

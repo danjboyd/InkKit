@@ -20,6 +20,8 @@ It started as the markup tools of [ScreenshotTool](https://github.com/danjboyd/S
 
 ## Using it
 
+New to InkKit? Start with the [developer guide](Docs/GUIDE.md): embedding, saving, your own item kinds, export and GNUstep's differences.
+
 ```objc
 #import <InkKit/InkKit.h>
 

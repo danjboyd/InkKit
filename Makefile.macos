@@ -1,4 +1,4 @@
-# InkKit on macOS without GNUstep: make -f Makefile.macos [check|demo]
+# InkKit on macOS without GNUstep: make -f Makefile.macos [check|check-guide|demo]
 CC = clang
 CFLAGS = -fobjc-arc -Wall -Wextra -Wno-unused-parameter -ISource
 SOURCES = $(wildcard Source/*.m)
@@ -24,7 +24,18 @@ build/InkDemo: Examples/InkDemo.m Examples/INKStepItem.m Examples/INKRedactItem.
 
 demo: build/InkDemo
 
+# Docs/GUIDE.md's Objective-C samples, extracted in order, compiled and run.
+build/GuideSamples.inc: Docs/GUIDE.md
+	@mkdir -p build
+	awk '/^```objc/ {on = 1; next} /^```/ {on = 0} on' $< > $@
+
+build/GuideTests: Tests/GuideTests.m build/GuideSamples.inc build/libInkKit.a
+	$(CC) $(CFLAGS) -Ibuild Tests/GuideTests.m build/libInkKit.a -framework AppKit -o $@
+
+check-guide: build/GuideTests
+	./build/GuideTests
+
 clean:
 	rm -rf build
 
-.PHONY: all check demo clean
+.PHONY: all check check-guide demo clean

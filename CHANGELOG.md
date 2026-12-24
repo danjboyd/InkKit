@@ -16,6 +16,7 @@ Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Befo
   - Tool, More, undo and redo controls show ScreenshotTool's SVG icons, embedded as 1×/2× masks. Drawn by Daniel Boyd for ScreenshotTool (`GPL-2.0-or-later`), they are also licensed under `LGPL-2.1-or-later` for InkKit, by the author's permission, 2026-12-23. A host can replace tool icons through `iconForTool`; the tool's name stays the tooltip and accessibility label.
   - Every control is sized from what it shows, so the bar fits 330 points in GNUstep's own look, Adwaita and Cromatica. The colour button is a swatch of the current colour.
   - On GNUstep, the pop-ups' theme bezel is measured once per theme and font. It was measured with a new pop-up, menu and windows included, every time a size was asked for, which slowed the whole host app.
+- **Developer guide:** `Docs/GUIDE.md` covers embedding, saving, undo, your own item kinds, export and GNUstep's differences. `check-guide` compiles and runs its samples.
 - **Tests:** `INK_TEST_ONLY=<name>` runs only the matching tests.
 - **Fixes:**
   - Paste no longer brings back older ink after something else has been copied, and the menu item is off then. The ink kept in the process still pastes when the pasteboard is empty or its server isn't running.

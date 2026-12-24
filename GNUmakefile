@@ -2,6 +2,7 @@
 #   make                 shared library (obj/libInkKit.so) and headers
 #   make shared=no       static library (obj/libInkKit.a)
 #   make check           builds and runs the tests (needs a display: X11 or Xvfb)
+#   make check-guide     compiles and runs the samples in Docs/GUIDE.md (needs a display)
 #   make install         installs the library and <InkKit/...> headers
 
 include $(GNUSTEP_MAKEFILES)/common.make
@@ -27,3 +28,10 @@ include $(GNUSTEP_MAKEFILES)/library.make
 check:: all
 	$(MAKE) -C Tests
 	./Tests/obj/INKTests
+
+# Compiles and runs the samples in Docs/GUIDE.md.
+check-guide:
+	$(MAKE) -C Tests -f Guide.make
+	./Tests/obj/GuideTests
+
+.PHONY: check-guide

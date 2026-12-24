@@ -20,6 +20,7 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later
  */
 #import "INKSupport.h"
+#include <math.h>
 
 static CGFloat INKClamp01(double value) {
     if (value != value) { // NaN
@@ -135,7 +136,7 @@ NSPoint INKPointFromPair(id value, NSPoint fallback) {
         return fallback;
     }
     double px = [x doubleValue], py = [y doubleValue];
-    if (px != px || py != py) {
+    if (!isfinite(px) || !isfinite(py)) {
         return fallback;
     }
     return NSMakePoint(px, py);

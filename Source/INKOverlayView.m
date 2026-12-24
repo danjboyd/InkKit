@@ -30,6 +30,8 @@ NSString * const INKPasteboardType = @"com.github.danjboyd.InkKit.items";
 /// The last ink copied in this process, and how many times it has been pasted since.
 static NSArray *INKCopiedItems = nil;
 static NSInteger INKPasteCount = 0;
+/// YES when that copy also reached a pasteboard, which then says whether it's still the latest.
+static BOOL INKCopyReachedPasteboard = NO;
 
 static const CGFloat INKHitSlop = 5.0;
 /// Arrows and rectangles shorter than this on screen are dropped as stray clicks.
@@ -374,16 +376,32 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
     }
     INKCopiedItems = [plists copy];
     INKPasteCount = 0;
+    INKCopyReachedPasteboard = NO;
     @try {
         if (!self.usesPasteboard) {
             return;
         }
         NSPasteboard *pasteboard = self.pasteboard;
         [pasteboard declareTypes:@[INKPasteboardType] owner:nil];
-        [pasteboard setPropertyList:plists forType:INKPasteboardType];
+        INKCopyReachedPasteboard = [pasteboard setPropertyList:plists forType:INKPasteboardType];
     } @catch (NSException *exception) {
         // No pasteboard server: the in-process copy still pastes here.
     }
+}
+
+/// The ink kept in the process, or nil when something else has been copied since.
+- (NSArray *)inkCopiedInProcess {
+    if (self.usesPasteboard && INKCopyReachedPasteboard) {
+        @try {
+            NSPasteboard *pasteboard = self.pasteboard;
+            if (pasteboard.types.count > 0 && ![pasteboard availableTypeFromArray:@[INKPasteboardType]]) {
+                return nil;
+            }
+        } @catch (NSException *exception) {
+            // No pasteboard server any more: the in-process copy is all there is.
+        }
+    }
+    return INKCopiedItems;
 }
 
 - (IBAction)cut:(id)sender {
@@ -410,7 +428,10 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
         plists = nil;
     }
     if (!plists) {
-        plists = INKCopiedItems;
+        plists = [self inkCopiedInProcess];
+    }
+    if (!plists) {
+        return;
     }
     if (![plists isEqual:INKCopiedItems]) {
         // Ink copied by another process (or another InkKit): start its offsets afresh.
@@ -445,7 +466,7 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
         return self.selection.count > 0;
     }
     if (action == @selector(paste:)) {
-        return INKCopiedItems.count > 0 ||
+        return [self inkCopiedInProcess].count > 0 ||
                (self.usesPasteboard && [self.pasteboard availableTypeFromArray:@[INKPasteboardType]] != nil);
     }
     if (action == @selector(selectAll:)) {

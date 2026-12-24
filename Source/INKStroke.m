@@ -21,6 +21,7 @@
  */
 #import "INKStroke.h"
 #import "INKSupport.h"
+#include <math.h>
 
 static inline CGFloat INKSquare(CGFloat value) {
     return value * value;
@@ -400,7 +401,7 @@ static NSPoint INKMapPoint(NSPoint p, CGFloat scale, CGFloat unflippedHeight) {
     CGFloat width = [widthValue isKindOfClass:[NSNumber class]] ? [widthValue doubleValue] : 2.0;
     INKStroke *stroke = [[self alloc] initWithType:(INKStrokeType)type
                                              color:INKDecodeColor(dictionary[@"color"], [NSColor blackColor])
-                                         lineWidth:(width == width ? width : 2.0)];
+                                         lineWidth:(isfinite(width) ? width : 2.0)];
     if (!kind && !dictionary[@"outlined"]) {
         // ScreenshotTool draws every arrow and rectangle over a white outline, and doesn't save it.
         stroke.outlined = (type == INKStrokeTypeArrow || type == INKStrokeTypeRectangle);

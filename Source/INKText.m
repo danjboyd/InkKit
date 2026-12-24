@@ -21,6 +21,7 @@
  */
 #import "INKText.h"
 #import "INKSupport.h"
+#include <math.h>
 #include <float.h>
 
 static CGFloat INKLineHeightForFont(NSFont *font) {
@@ -424,10 +425,12 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
     copy.alignment = self.alignment;
     copy.widthIsFixed = self.widthIsFixed;
     copy.maxWidth = self.maxWidth;
-    copy.boxSize = self.boxSize;
     copy.hasPointer = self.hasPointer;
     copy.pointerTarget = self.pointerTarget;
-    [copy fitToText];
+    // The box as it stands, not fitted afresh: a ScreenshotTool label keeps its saved box, and a
+    // refit would shift right-aligned and centred text.
+    copy.boxSize = self.boxSize;
+    copy.measuredSize = self.measuredSize;
     return copy;
 }
 
@@ -480,7 +483,7 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
     }
     id sizeValue = dictionary[@"fontSize"];
     double size = [sizeValue isKindOfClass:[NSNumber class]] ? [sizeValue doubleValue] : 18.0;
-    if (size != size || size < 1.0) {
+    if (!isfinite(size) || size < 1.0) {
         size = 18.0;
     }
     NSString *fontName = [dictionary[@"fontName"] isKindOfClass:[NSString class]] ? dictionary[@"fontName"] : @"";
@@ -501,7 +504,7 @@ static CGFloat INKLineHeightForFont(NSFont *font) {
     text.hasPointer = [dictionary[@"hasPointer"] respondsToSelector:@selector(boolValue)] && [dictionary[@"hasPointer"] boolValue];
     text.pointerTarget = INKPointFromPair(dictionary[@"pointerTarget"], NSZeroPoint);
     id maxWidth = dictionary[@"maxWidth"];
-    if ([maxWidth isKindOfClass:[NSNumber class]] && [maxWidth doubleValue] > 0.0) {
+    if ([maxWidth isKindOfClass:[NSNumber class]] && isfinite([maxWidth doubleValue]) && [maxWidth doubleValue] > 0.0) {
         text.maxWidth = [maxWidth doubleValue];
     }
     [text fitToText];

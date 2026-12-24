@@ -151,7 +151,8 @@ INK_EXPORT NSString * const INKPasteboardType;
 /// Copy, cut and paste of the selection (Cmd/Ctrl+C, X, V with the select tool, or an Edit menu).
 /// Paste adds copies on top as one undo step, offset 10 screen points per repeated paste, and
 /// selects them. Copied ink also stays in the process, so paste works where the pasteboard
-/// server isn't running (headless GNUstep).
+/// server isn't running (headless GNUstep). Once something else is on the pasteboard, that ink no
+/// longer pastes.
 - (IBAction)copy:(nullable id)sender;
 - (IBAction)cut:(nullable id)sender;
 - (IBAction)paste:(nullable id)sender;

@@ -833,6 +833,62 @@ static void TestCopyPaste(void) {
     CHECK(other.inkLayer.items.count == 1, @"another overlay (another table) pastes it too");
 }
 
+#if !defined(GNUSTEP)
+/// Something else copied after the ink is what the user would paste, so the old ink stays put.
+static void TestPasteLeavesOlderInkAlone(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    overlay.pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    NSUndoManager *undo = overlay.inkLayer.undoManager;
+    INKStroke *stroke = [[INKStroke alloc] initWithType:INKStrokeTypePen color:Red() lineWidth:3.0];
+    [stroke addPoint:NSMakePoint(10, 10)];
+    [stroke addPoint:NSMakePoint(40, 40)];
+    Grouped(undo, ^{ [overlay.inkLayer addItem:stroke actionName:nil]; });
+    overlay.tool = INKToolSelect;
+    [overlay selectItems:@[stroke]];
+    [overlay copy:nil];
+    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@""];
+    CHECK([(id<NSMenuItemValidation>)overlay validateMenuItem:item], @"copied ink can be pasted");
+
+    [overlay.pasteboard clearContents];
+    [overlay.pasteboard setString:@"words from another app" forType:NSPasteboardTypeString];
+    CHECK(![(id<NSMenuItemValidation>)overlay validateMenuItem:item], @"Paste is off once something else is on the pasteboard");
+    Grouped(undo, ^{ [overlay paste:nil]; });
+    CHECK(overlay.inkLayer.items.count == 1, @"and doesn't bring back the older ink (%lu)", (unsigned long)overlay.inkLayer.items.count);
+
+    [overlay.pasteboard clearContents];
+    Grouped(undo, ^{ [overlay paste:nil]; });
+    CHECK(overlay.inkLayer.items.count == 2, @"an empty pasteboard still pastes the ink kept in the process");
+}
+#endif
+
+/// A ScreenshotTool label keeps its saved box, and so must its copies: a pointer drag, a pointer
+/// switched on or a copied layer would otherwise shift right-aligned and centred text.
+static void TestLabelCopiesKeepTheirBox(void) {
+    for (NSNumber *alignment in @[@0, @1, @2]) {
+        INKText *label = [INKText textWithPlistRepresentation:@{ @"text": @"Short", @"fontName": @"Helvetica", @"fontSize": @16,
+            @"color": @"1,0,0,1", @"origin": @[@20, @30], @"boxSize": @[@240, @60], @"widthIsFixed": @NO, @"style": @0,
+            @"alignment": alignment, @"hasPointer": @YES, @"pointerTarget": @[@10, @150] }];
+        CHECK(NSEqualSizes(label.boxSize, NSMakeSize(240, 60)), @"the saved box %@", NSStringFromSize(label.boxSize));
+        INKText *copy = [label copy];
+        CHECK(NSEqualSizes(copy.boxSize, label.boxSize), @"alignment %@: a copy keeps the box %@", alignment, NSStringFromSize(copy.boxSize));
+        CHECK(NSEqualRects([copy decoratedTextBounds], [label decoratedTextBounds]), @"alignment %@: and its text stays put", alignment);
+    }
+}
+
+/// Numbers too big for a double read as infinity; an item can't be drawn or hit there.
+static void TestInfiniteNumbersAreRefused(void) {
+    NSNumber *huge = @(INFINITY);
+    NSDictionary *stroke = @{ @"kind": @"stroke", @"type": @0, @"color": @"1,0,0,1", @"lineWidth": huge,
+                              @"points": @[@[@1, @2], @[@30, @40]] };
+    CHECK(isfinite([INKStroke strokeWithPlistRepresentation:stroke].lineWidth), @"an infinite line width falls back");
+    NSMutableDictionary *far = [stroke mutableCopy];
+    far[@"points"] = @[@[@1, @2], @[huge, @40]];
+    CHECK([INKStroke strokeWithPlistRepresentation:far] == nil, @"a stroke with an infinite point is refused");
+    INKText *label = [INKText textWithPlistRepresentation:@{ @"kind": @"text", @"text": @"Note", @"fontSize": huge,
+        @"origin": @[huge, @5], @"maxWidth": huge }];
+    CHECK(label && isfinite(label.font.pointSize) && isfinite(label.origin.x) && isfinite(label.maxWidth), @"a label reads with finite values");
+}
+
 static void TestScreenshotToolProject(void) {
     // As ScreenshotTool 0.5.0's -projectDataWithError: writes it (image left out here).
     NSDictionary *project = @{
@@ -2146,6 +2202,11 @@ int main(int argc, const char *argv[]) {
         RUN(TestScreenshotToolStrokeForm);
         RUN(TestNudgeAndSelectAll);
         RUN(TestCopyPaste);
+#if !defined(GNUSTEP)
+        RUN(TestPasteLeavesOlderInkAlone);
+#endif
+        RUN(TestLabelCopiesKeepTheirBox);
+        RUN(TestInfiniteNumbersAreRefused);
         RUN(TestScreenshotToolProject);
         RUN(TestScreenshotToolProjectRoundTrip);
         RUN(TestPreservedItems);

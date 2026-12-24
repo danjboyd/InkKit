@@ -106,8 +106,12 @@ Installed copies of InkKit are imported as `<InkKit/InkKit.h>`. Use `"InkKit.h"`
         [self showLayer:[[INKLayer alloc] init]]; // nothing saved yet
         return YES;
     }
-    NSData *json = [NSData dataWithContentsOfFile:self.inkPath options:0 error:error];
+    NSData *json = [NSData dataWithContentsOfFile:self.inkPath]; // GNUstep has no options:error: form
     if (!json) {
+        if (error) {
+            *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadUnknownError
+                                     userInfo:@{NSFilePathErrorKey: self.inkPath}];
+        }
         self.inkIsReadOnly = YES; // it's there, but we can't read it
         return NO;
     }

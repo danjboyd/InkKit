@@ -1,5 +1,9 @@
 # Docs/GUIDE.md's Objective-C samples, extracted in order, compiled and run:
 #   make check-guide     (from the repository root; needs a display: X11 or Xvfb)
+# gnustep-make runs make again on $(MAKEFILE_NAME), GNUmakefile unless set, which here would
+# build INKTests: name this file.
+MAKEFILE_NAME = Guide.make
+
 include $(GNUSTEP_MAKEFILES)/common.make
 
 TOOL_NAME = GuideTests

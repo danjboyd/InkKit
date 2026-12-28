@@ -97,6 +97,11 @@ static const CGFloat INKHighlighterAlpha = 0.35;
     return [self.mutablePoints copy];
 }
 
+- (NSPoint)lastPoint {
+    NSValue *last = self.mutablePoints.lastObject;
+    return last ? last.pointValue : NSZeroPoint;
+}
+
 - (void)addPoint:(NSPoint)point {
     NSValue *last = self.mutablePoints.lastObject;
     if (last && INKSquare(last.pointValue.x - point.x) + INKSquare(last.pointValue.y - point.y) < 0.25) {

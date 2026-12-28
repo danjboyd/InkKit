@@ -712,7 +712,7 @@ static const NSTimeInterval INKNudgeBurstInterval = 0.5;
             [stroke setEndPoint:world];
             dirty = NSUnionRect(before, [stroke bounds]);
         } else {
-            NSPoint last = [[stroke points].lastObject pointValue];
+            NSPoint last = [stroke lastPoint];
             [stroke addPoint:world];
             CGFloat pad = MAX(stroke.lineWidth, 1.0) * 0.5;
             dirty = NSInsetRect(NSMakeRect(MIN(last.x, world.x), MIN(last.y, world.y),

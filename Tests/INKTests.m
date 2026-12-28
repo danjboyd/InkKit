@@ -284,22 +284,29 @@ static void TestLayerUndo(void) {
 static INKOverlayView *MakeOverlay(void);
 
 @interface HostStroke : INKStroke
+@property (nonatomic, assign) NSUInteger snapshotReads;
 @end
 @implementation HostStroke
+- (NSArray<NSValue *> *)points {
+    self.snapshotReads++;
+    return [super points];
+}
 @end
 
 @interface StrokeHost : NSObject <INKOverlayViewDelegate>
 @property (nonatomic, assign) BOOL supplyStroke;
 @property (nonatomic, assign) BOOL commitInHost;
 @property (nonatomic, strong) INKStroke *lastStroke;
+@property (nonatomic, strong) HostStroke *suppliedStroke;
 @end
 @implementation StrokeHost
 - (INKStroke *)inkOverlay:(INKOverlayView *)overlay strokeForTool:(INKTool)tool {
     if (!self.supplyStroke) return nil;
     BOOL pen = tool == INKToolPen;
-    return [[HostStroke alloc] initWithType:(pen ? INKStrokeTypePen : INKStrokeTypeHighlighter)
+    self.suppliedStroke = [[HostStroke alloc] initWithType:(pen ? INKStrokeTypePen : INKStrokeTypeHighlighter)
                                    color:(pen ? overlay.color : overlay.highlighterColor)
                                lineWidth:(pen ? overlay.lineWidth : overlay.highlighterWidth)];
+    return self.suppliedStroke;
 }
 - (BOOL)inkOverlay:(INKOverlayView *)overlay shouldCommitStroke:(INKStroke *)stroke {
     self.lastStroke = stroke;
@@ -330,6 +337,25 @@ static void TestHostStrokeHooks(void) {
     CHECK([host.lastStroke isKindOfClass:[HostStroke class]] && host.lastStroke.points.count == 3,
           @"custom subclass receives all drag points");
     CHECK(overlay.inkLayer.items.count == 1, @"NO commit leaves InkKit layer untouched");
+}
+
+static void TestDragReadsLastPointWithoutSnapshot(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    StrokeHost *host = [[StrokeHost alloc] init];
+    host.supplyStroke = YES;
+    overlay.delegate = host;
+    overlay.tool = INKToolPen;
+    [overlay pressAtViewPoint:NSMakePoint(10, 10) clickCount:1 shift:NO];
+    HostStroke *stroke = host.suppliedStroke;
+    [overlay dragToViewPoint:NSMakePoint(20, 15)];
+    CHECK(stroke.snapshotReads == 0, @"drag did not copy the subclass's points (%lu reads)",
+          (unsigned long)stroke.snapshotReads);
+    CHECK(Near(stroke.lastPoint.x, 20) && Near(stroke.lastPoint.y, 15),
+          @"inherited lastPoint reads a subclass's live point storage");
+    NSArray<NSValue *> *snapshot = [stroke points];
+    [overlay dragToViewPoint:NSMakePoint(30, 20)];
+    CHECK(snapshot.count == 2 && [stroke points].count == 3,
+          @"-points still returns a stable snapshot after another drag");
 }
 
 @interface DirtyRecordingOverlay : INKOverlayView
@@ -2231,6 +2257,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestOverlayPassThrough);
         RUN(TestOverlayDrawing);
         RUN(TestHostStrokeHooks);
+        RUN(TestDragReadsLastPointWithoutSnapshot);
         RUN(TestLiveStrokeRedrawsOnlyItsArea);
         RUN(TestOverlayEraseSelectMove);
         RUN(TestOverlayText);

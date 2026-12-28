@@ -57,6 +57,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setStartPoint:(NSPoint)start endPoint:(NSPoint)end;
 /// The points, in world coordinates (NSValues of NSPoint).
 - (NSArray<NSValue *> *)points;
+/// The most recent point without copying the point array; NSZeroPoint when empty.
+- (NSPoint)lastPoint;
 /// Arrows and rectangles are shapes: two points, drawn as a shape rather than a path.
 - (BOOL)isShape;
 /// A rectangle's rect, from its two corners.

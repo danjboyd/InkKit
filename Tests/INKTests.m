@@ -1990,18 +1990,18 @@ static void TestPaletteMeasuresWithoutPopUps(void) {
 // for one: opening a window with the bar hidden in it stood still for 0.3 s.
 static void TestPaletteMeasuresEachControlOnce(void) {
     INKPalette *palette = [[INKPalette alloc] initWithFrame:NSMakeRect(0, 0, 420, 43)];
-    NSCountedSet *asked = [NSCountedSet set]; // by cell: a sum could hide one asked many times
+    NSCountedSet *asked = [NSCountedSet set]; // by cell: a sum could hide one asked many times. It keeps them: a theme may measure with one it lets go at once
     Method popUp = class_getInstanceMethod([NSPopUpButtonCell class], @selector(cellSize));
     IMP real = method_getImplementation(popUp);
     NSUInteger most = 0, cells = 0, outside = 0;
     method_setImplementation(popUp, imp_implementationWithBlock(^NSSize(id cell) {
-        [asked addObject:[NSValue valueWithNonretainedObject:cell]];
+        [asked addObject:cell];
         return ((NSSize (*)(id, SEL))real)(cell, @selector(cellSize));
     }));
     @try {
         palette.frame = NSMakeRect(0, 0, 400, 43);
         cells = asked.count;
-        for (NSValue *cell in asked) most = MAX(most, [asked countForObject:cell]);
+        for (id cell in asked) most = MAX(most, [asked countForObject:cell]);
         [asked removeAllObjects];
         [palette preferredSize];
         outside = asked.count;

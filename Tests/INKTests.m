@@ -1985,6 +1985,34 @@ static void TestPaletteMeasuresWithoutPopUps(void) {
           @"a new font is measured once, then kept (%d pop-ups, %g to %g)", madeForFont, longWidth, biggerWidth);
     CHECK(Near([sizeCell cellSize].width, shortWidth), @"the old title and font give the old width again");
 }
+
+// A narrow bar tries a set per tool. Each try measured every control again, and a theme may take milliseconds
+// for one: opening a window with the bar hidden in it stood still for 0.3 s.
+static void TestPaletteMeasuresEachControlOnce(void) {
+    INKPalette *palette = [[INKPalette alloc] initWithFrame:NSMakeRect(0, 0, 420, 43)];
+    NSCountedSet *asked = [NSCountedSet set]; // by cell: a sum could hide one asked many times
+    Method popUp = class_getInstanceMethod([NSPopUpButtonCell class], @selector(cellSize));
+    IMP real = method_getImplementation(popUp);
+    NSUInteger most = 0, cells = 0, outside = 0;
+    method_setImplementation(popUp, imp_implementationWithBlock(^NSSize(id cell) {
+        [asked addObject:[NSValue valueWithNonretainedObject:cell]];
+        return ((NSSize (*)(id, SEL))real)(cell, @selector(cellSize));
+    }));
+    @try {
+        palette.frame = NSMakeRect(0, 0, 400, 43);
+        cells = asked.count;
+        for (NSValue *cell in asked) most = MAX(most, [asked countForObject:cell]);
+        [asked removeAllObjects];
+        [palette preferredSize];
+        outside = asked.count;
+    } @finally {
+        method_setImplementation(popUp, real);
+    }
+    // GNUstep's -setFrame: lays out from -setFrameSize: too, so one move can be two passes.
+    CHECK(cells > 0 && most <= 2, @"placing a narrow bar asks each pop-up for its size once per pass (%lu pop-ups, at most %lu times)",
+          (unsigned long)cells, (unsigned long)most);
+    CHECK(outside > 0, @"and the next measure asks again, as the theme or font may have changed (%lu)", (unsigned long)outside);
+}
 #endif
 
 #if defined(GNUSTEP)
@@ -2308,6 +2336,7 @@ int main(int argc, const char *argv[]) {
         RUN(TestPaletteUndoTakesBackANudge);
 #if defined(GNUSTEP)
         RUN(TestPaletteMeasuresWithoutPopUps);
+        RUN(TestPaletteMeasuresEachControlOnce);
 #endif
         RUN(TestDeviceRGBColor);
         RUN(TestCameraMovesMidStroke);

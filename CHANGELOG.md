@@ -17,6 +17,7 @@ Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Befo
   - Every control is sized from what it shows, so the bar fits 330 points in GNUstep's own look, Adwaita and Cromatica. The colour button is a swatch of the current colour.
   - On GNUstep, the pop-ups' theme bezel is measured once per theme and font. It was measured with a new pop-up, menu and windows included, every time a size was asked for, which slowed the whole host app.
   - On GNUstep, a chosen tool's icon is drawn in a colour that can be read on what the theme puts behind it (the accent, or black or white in high contrast), not always the ordinary text colour.
+  - Each control is measured once each time the bar is laid out. A bar too narrow for its tools measured every control again for each tool it tried, even while hidden.
 - **Developer guide:** `Docs/GUIDE.md` covers embedding, saving, undo, your own item kinds, export and GNUstep's differences. `check-guide` compiles and runs its samples.
 - **Tests:** `INK_TEST_ONLY=<name>` runs only the matching tests.
 - **Fixes:**

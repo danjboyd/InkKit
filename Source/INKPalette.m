@@ -219,6 +219,7 @@ static NSColor *INKPaletteSelectedInk(NSButton *button) {
 #if defined(GNUSTEP)
 @property (nonatomic, strong) NSDictionary<NSNumber *, NSArray<NSImage *> *> *toolGlyphs;   // off, on
 #endif
+@property (nonatomic, strong) NSMapTable<NSControl *, NSNumber *> *passWidths; // while placing controls: what each measured
 @property (nonatomic, strong) NSButton *colorButton;
 @property (nonatomic, strong) NSColorWell *colorWell;
 @property (nonatomic, strong) NSPopUpButton *sizeButton;
@@ -659,15 +660,20 @@ static NSColor *INKPaletteSelectedInk(NSButton *button) {
 }
 
 - (CGFloat)fittedWidth:(NSControl *)control {
+    NSNumber *known = [self.passWidths objectForKey:control];
+    if (known) return known.doubleValue;
     CGFloat width = ceil([[control cell] cellSize].width) + INKPaletteThemePadding;
     if ([control isKindOfClass:[NSButton class]]) {
         NSButton *button = (NSButton *)control;
         if (button.image && button.imagePosition == NSImageOnly) width = MAX(30.0, width);
     }
+    [self.passWidths setObject:@(width) forKey:control];
     return width;
 }
 
 - (CGFloat)fittedSizeWidth {
+    NSNumber *known = [self.passWidths objectForKey:self.sizeButton];
+    if (known) return known.doubleValue;
     NSInteger selected = self.sizeButton.indexOfSelectedItem;
     [self.sizeButton selectItemAtIndex:3]; // XL is the widest title, including the pop-up arrow.
     CGFloat width = [self fittedWidth:self.sizeButton];
@@ -713,8 +719,22 @@ static NSColor *INKPaletteSelectedInk(NSButton *button) {
     [self layoutControls];
 }
 #endif
+// Fitting tries one set of tools after another, and a control's width is the same in each. A theme can take
+// milliseconds to measure one, so each is measured once per pass; the next pass measures again, as a theme or
+// font may have changed.
+// The More button is measured before its menu is made again in the same pass. That holds while its width doesn't
+// depend on the menu (on GNUstep it's fittingImageWidth); if it ever does, drop its kept width after the rebuild.
 - (void)layoutControls {
     if (!self.moreButton) return;
+    BOOL outermost = self.passWidths == nil;
+    if (outermost) self.passWidths = [NSMapTable strongToStrongObjectsMapTable];
+    @try {
+        [self placeControls];
+    } @finally {
+        if (outermost) self.passWidths = nil; // never kept past the pass: the next theme or font measures again
+    }
+}
+- (void)placeControls {
     CGFloat width = NSWidth(self.bounds);
     CGFloat x = INKPaletteInset;
     CGFloat y = floor((NSHeight(self.bounds) - 28.0) * 0.5);

@@ -1,10 +1,18 @@
 # Changes
 
-Last updated: 2026-12-24.
+Last updated: 2026-12-31.
 
 Versions are git tags on github.com/danjboyd/InkKit; pin a tag, not `main`. Before tagging, set `VERSION` in GNUmakefile to the tag's version.
 
 ## Unreleased (main)
+
+Nothing yet.
+
+## v0.4.0 (2026-12-31, f54c282)
+
+Tested: macOS 368 checks; GNUstep 372 on Ubuntu 24.04 (GNUstep's own theme and Adwaita) and on Windows (MSYS2 CLANG64, GNUstep's own theme; WinUITheme for the drawing bar). The guide's 29 checks pass on all three.
+
+No API was removed since v0.3.0. A host that uses `INKPalette` gets the new bar without changing its code; look at it once in your window, as its size and controls changed.
 
 - **INKPalette, rebuilt as a one-row drawing bar for any host.**
   - Tool buttons; a "More" menu takes the tools that don't fit, and the chosen tool always stays visible.

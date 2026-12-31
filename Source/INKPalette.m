@@ -122,11 +122,10 @@ static INKPaletteMaskPair INKPaletteMasksForGlyph(NSInteger glyph) {
     }
 }
 
-static NSImage *INKPaletteGlyphImage(NSInteger glyph) {
+static NSImage *INKPaletteGlyphImageInColor(NSInteger glyph, NSColor *ink) {
     INKPaletteMaskPair masks = INKPaletteMasksForGlyph(glyph);
     if (!masks.oneX || !masks.twoX) return nil;
     NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(16, 16)];
-    NSColor *ink = [NSColor controlTextColor];
 #if defined(GNUSTEP)
     ink = [ink colorUsingColorSpaceName:NSDeviceRGBColorSpace] ?: ink;
 #else
@@ -160,6 +159,49 @@ static NSImage *INKPaletteGlyphImage(NSInteger glyph) {
     return image;
 }
 
+static NSImage *INKPaletteGlyphImage(NSInteger glyph) {
+    return INKPaletteGlyphImageInColor(glyph, [NSColor controlTextColor]);
+}
+
+#if defined(GNUSTEP)
+static CGFloat INKLuminance(NSColor *color) {
+    NSColor *rgb = [color colorUsingColorSpaceName:NSDeviceRGBColorSpace] ?: color;
+    CGFloat parts[3] = {rgb.redComponent, rgb.greenComponent, rgb.blueComponent};
+    for (int i = 0; i < 3; i++) parts[i] = parts[i] <= 0.03928 ? parts[i] / 12.92 : pow((parts[i] + 0.055) / 1.055, 2.4);
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2];
+}
+
+static CGFloat INKContrast(NSColor *a, NSColor *b) {
+    CGFloat x = INKLuminance(a), y = INKLuminance(b);
+    return (MAX(x, y) + 0.05) / (MIN(x, y) + 0.05);
+}
+
+/* The colour for a glyph on this button while it's on. Themes differ in what
+   they draw behind it (the accent, black or white in high contrast, a slightly
+   darker grey) and have no named colour for text on it. So the theme draws it
+   once: the ordinary text colour stays if it reads well there (WCAG's 4.5:1),
+   or else it's black or white. (Cocoa tints template images itself.) */
+static NSColor *INKPaletteSelectedInk(NSButton *button) {
+    NSColor *plain = [NSColor controlTextColor];
+    NSRect frame = NSMakeRect(0.0, 0.0, 32.0, 28.0);
+    NSImage *probe = [[NSImage alloc] initWithSize:frame.size];
+    NSCell *cell = button.cell;
+    NSInteger state = cell.state;
+    [probe lockFocus];
+    [[NSColor windowBackgroundColor] set];
+    NSRectFill(frame);
+    [cell setState:NSOnState];
+    [(NSButtonCell *)cell drawBezelWithFrame:frame inView:button];
+    NSBitmapImageRep *drawn = [[NSBitmapImageRep alloc] initWithFocusedViewRect:frame];
+    [probe unlockFocus];
+    [cell setState:state];
+    NSColor *behind = [drawn colorAtX:drawn.pixelsWide / 2 y:drawn.pixelsHigh / 2];
+    if (!behind || INKContrast(plain, behind) >= 4.5) return plain;
+    NSColor *black = [NSColor colorWithDeviceWhite:0.0 alpha:1.0], *white = [NSColor colorWithDeviceWhite:1.0 alpha:1.0];
+    return INKContrast(white, behind) > INKContrast(black, behind) ? white : black;
+}
+#endif
+
 @protocol INKPaletteUndoActions <NSObject>
 - (void)undo:(id)sender;
 - (void)redo:(id)sender;
@@ -174,6 +216,9 @@ static NSImage *INKPaletteGlyphImage(NSInteger glyph) {
 @property (nonatomic, strong) NSMutableArray<NSButton *> *toolButtons;
 @property (nonatomic, strong) NSPopUpButton *moreButton;
 @property (nonatomic, strong) NSImage *moreIcon;
+#if defined(GNUSTEP)
+@property (nonatomic, strong) NSDictionary<NSNumber *, NSArray<NSImage *> *> *toolGlyphs;   // off, on
+#endif
 @property (nonatomic, strong) NSButton *colorButton;
 @property (nonatomic, strong) NSColorWell *colorWell;
 @property (nonatomic, strong) NSPopUpButton *sizeButton;
@@ -434,9 +479,24 @@ static NSImage *INKPaletteGlyphImage(NSInteger glyph) {
     }
 }
 
+#if defined(GNUSTEP)
+/* Each of our own glyphs in the colour for its button, on or off. */
+- (void)showToolGlyphs {
+    for (NSButton *button in self.toolButtons) {
+        NSArray *pair = _toolGlyphs[@(button.tag)];
+        NSImage *glyph = pair[button.state == NSOnState ? 1 : 0];
+        if (glyph && button.image != glyph) button.image = glyph;
+    }
+}
+#endif
+
 - (void)rebuildToolButtons {
     for (NSButton *button in self.toolButtons) [button removeFromSuperview];
     [self.toolButtons removeAllObjects];
+#if defined(GNUSTEP)
+    NSColor *selectedInk = nil;
+    NSMutableDictionary *glyphs = [NSMutableDictionary dictionary];
+#endif
     for (NSNumber *number in self.tools) {
         INKTool tool = (INKTool)number.integerValue;
         NSButton *button = [self actionButtonWithTitle:[INKPalette titleForTool:tool]
@@ -448,7 +508,14 @@ static NSImage *INKPaletteGlyphImage(NSInteger glyph) {
 #endif
         button.tag = tool;
         NSImage *icon = self.iconForTool ? self.iconForTool(tool) : nil;
+#if defined(GNUSTEP)
+        if (!icon && (icon = INKPaletteGlyphImage(tool))) {
+            if (!selectedInk) selectedInk = INKPaletteSelectedInk(button);
+            glyphs[number] = @[icon, INKPaletteGlyphImageInColor(tool, selectedInk)];
+        }
+#else
         if (!icon) icon = INKPaletteGlyphImage(tool);
+#endif
         if (icon) {
 #if !defined(GNUSTEP)
             icon.template = YES;
@@ -459,6 +526,10 @@ static NSImage *INKPaletteGlyphImage(NSInteger glyph) {
         }
         [self.toolButtons addObject:button];
     }
+#if defined(GNUSTEP)
+    _toolGlyphs = glyphs;
+    [self showToolGlyphs];
+#endif
     [self layoutControls];
 }
 
@@ -734,6 +805,9 @@ static NSImage *INKPaletteGlyphImage(NSInteger glyph) {
         button.state = self.overlay && self.overlay.tool == button.tag ? NSControlStateValueOn : NSControlStateValueOff;
 #endif
     }
+#if defined(GNUSTEP)
+    [self showToolGlyphs];
+#endif
     self.colorWell.color = [self colorForTool:tool];
     [self updateColorSwatch];
     [self.sizeButton selectItemAtIndex:(NSInteger)[self sizePresetForTool:tool]];

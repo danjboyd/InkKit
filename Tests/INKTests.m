@@ -1987,6 +1987,45 @@ static void TestPaletteMeasuresWithoutPopUps(void) {
 }
 #endif
 
+#if defined(GNUSTEP)
+/* The most contrast (WCAG's ratio) between what's inside a drawn button and its fill. */
+static CGFloat ButtonContrast(NSButton *button) {
+    [button lockFocus];
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithFocusedViewRect:button.bounds];
+    [button unlockFocus];
+    CGFloat lum[2] = {1.0, 0.0};
+    for (NSInteger y = 7; y < rep.pixelsHigh - 7; y++) for (NSInteger x = 7; x < rep.pixelsWide - 7; x++) {
+        NSColor *c = [[rep colorAtX:x y:y] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+        CGFloat v[3] = {c.redComponent, c.greenComponent, c.blueComponent};
+        for (int i = 0; i < 3; i++) v[i] = v[i] <= 0.03928 ? v[i] / 12.92 : pow((v[i] + 0.055) / 1.055, 2.4);
+        CGFloat l = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+        lum[0] = MIN(lum[0], l); lum[1] = MAX(lum[1], l);
+    }
+    return (lum[1] + 0.05) / (lum[0] + 0.05);
+}
+
+/* Whatever the theme draws behind a chosen tool, its icon can be seen. */
+static void TestPaletteChosenTool(void) {
+    INKOverlayView *overlay = MakeOverlay();
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(40, 40, 700, 44)
+                                                   styleMask:NSBorderlessWindowMask backing:NSBackingStoreBuffered defer:NO];
+    INKPalette *palette = [[INKPalette alloc] initWithFrame:NSMakeRect(0, 0, 700, 44)];
+    window.contentView = palette;
+    palette.overlay = overlay;
+    [window orderFront:nil];
+    NSArray<NSButton *> *tools = [palette valueForKey:@"toolButtons"];
+    NSImage *off = tools[1].image;
+    [tools[1] performClick:nil];
+    [window display];
+    CHECK(overlay.tool == INKToolPen && tools[1].state == NSOnState, @"a click chooses the pen");
+    CGFloat contrast = ButtonContrast(tools[1]);
+    CHECK(contrast >= 4.5, @"the chosen tool's icon can be seen (%.1f to 1)", contrast);
+    [tools[2] performClick:nil];
+    CHECK(tools[1].state == NSOffState && tools[1].image == off, @"a tool no longer chosen gets its ordinary icon back");
+    [window orderOut:nil];
+}
+#endif
+
 static void TestPalette(void) {
     INKOverlayView *overlay = MakeOverlay();
     INKPalette *palette = [[INKPalette alloc] initWithFrame:NSMakeRect(0, 0, 1300, 43)];
@@ -2262,6 +2301,9 @@ int main(int argc, const char *argv[]) {
         RUN(TestOverlayEraseSelectMove);
         RUN(TestOverlayText);
         RUN(TestOverlayRendering);
+#if defined(GNUSTEP)
+        RUN(TestPaletteChosenTool);
+#endif
         RUN(TestPalette);
         RUN(TestPaletteUndoTakesBackANudge);
 #if defined(GNUSTEP)
